@@ -1,0 +1,14 @@
+{
+    "name": "ai-mock-interviewer",
+    "version": "1.0.0",
+    "scripts": {
+        "install-all": "npm install && cd client && npm install && cd ../server && npm install",
+        "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
+        "dev:server": "cd server && nodemon index.js",
+        "dev:client": "cd client && npm run dev"
+    },
+    "devDependencies": {
+        "concurrently": "^8.2.2",
+        "nodemon": "^3.0.3"
+    }
+}
