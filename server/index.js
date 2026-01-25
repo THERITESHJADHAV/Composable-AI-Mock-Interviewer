@@ -11,12 +11,49 @@ const port = process.env.PORT || 5000;
 // Database Connection
 const mongoose = require('mongoose');
 const Interview = require('./models/Interview');
+const User = require('./models/User');
+const jwt = require('jsonwebtoken');
+
+const JWT_SECRET = process.env.JWT_SECRET || 'your_secret_key_change_this_later';
 
 mongoose.connect('mongodb://127.0.0.1:27017/ai-interviewer').then(() => console.log('MongoDB Connected'))
     .catch(err => console.error('MongoDB Connection Error:', err));
 
 app.use(cors());
 app.use(express.json());
+
+// Auth Routes
+app.post('/api/auth/signup', async (req, res) => {
+    try {
+        const { name, email, password } = req.body;
+        const existingUser = await User.findOne({ email });
+        if (existingUser) return res.status(400).json({ error: 'User already exists' });
+
+        const user = new User({ name, email, password });
+        await user.save();
+
+        const token = jwt.sign({ userId: user._id }, JWT_SECRET, { expiresIn: '7d' });
+        res.status(201).json({ token, user: { id: user._id, name: user.name, email: user.email } });
+    } catch (error) {
+        console.error("Signup Error:", error);
+        res.status(500).json({ error: error.message || 'Signup failed' });
+    }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+    try {
+        const { email, password } = req.body;
+        const user = await User.findOne({ email });
+        if (!user || !(await user.comparePassword(password))) {
+            return res.status(401).json({ error: 'Invalid credentials' });
+        }
+
+        const token = jwt.sign({ userId: user._id }, JWT_SECRET, { expiresIn: '7d' });
+        res.json({ token, user: { id: user._id, name: user.name, email: user.email } });
+    } catch (error) {
+        res.status(500).json({ error: 'Login failed' });
+    }
+});
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const model = genAI.getGenerativeModel({ model: "gemma-3-27b-it" });
