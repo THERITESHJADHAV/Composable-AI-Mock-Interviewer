@@ -2,26 +2,25 @@
 
 > **An intelligent, adaptive interview platform powered by Google Gemini AI that helps candidates practice and improve their interview skills through real-time feedback and comprehensive performance analysis.**
 
-[![Live Demo](https://img.shields.io/badge/demo-live-success)](https://exquisite-pixie-089d77.netlify.app/)
-[![Backend](https://img.shields.io/badge/backend-deployed-blue)](https://composable-ai-mock-interviewer.onrender.com)
+[![Live Demo](https://img.shields.io/badge/demo-live-success)](https://composable-ai-mock-interview-ritzii.netlify.app/))
 [![License](https://img.shields.io/badge/license-MIT-green)]()
 
 ---
 
 ## 📋 Table of Contents
 
-- [About the Project](#-about-the-project)
-- [Key Features](#-key-features)
-- [Tech Stack](#%EF%B8%8F-tech-stack)
-- [System Architecture](#-system-architecture)
-- [Database Schema](#-database-schema)
-- [Interview Flow](#-interview-flow)
-- [Getting Started](#-getting-started)
-- [Deployment](#-deployment)
-- [API Documentation](#-api-documentation)
-- [Project Structure](#-project-structure)
-- [Future Enhancements](#-future-enhancements)
-- [Contributing](#-contributing)
+- [🎯 About the Project](#-about-the-project)
+- [✨ Key Features](#-key-features)
+- [🛠️ Tech Stack](#%EF%B8%8F-tech-stack)
+- [🏗️ System Architecture](%EF%B8%8F-system-architecture)
+- [🗄️ Database Schema](#%EF%B8%8F-database-schema)
+- [🔄 Interview Flow](-interview-flow)
+- [🚀 Getting Started](#-getting-started)
+- [🌐 Deployment](#-deployment)
+- [📡 API Documentation](#-api-documentation)
+- [📁 Project Structure](#-project-structure)
+- [🔮 Future Enhancements](#-future-enhancements)
+- [🤝 Contributing](#-contributing)
 - [License](#-license)
 
 ---
@@ -40,7 +39,7 @@ The **AI Mock Interviewer** is a full-stack web application designed to simulate
 
 ### Live Demo
 
-🌐 **Frontend**: [https://exquisite-pixie-089d77.netlify.app/](https://exquisite-pixie-089d77.netlify.app/)  
+🌐 **Frontend**: [https://composable-ai-mock-interview-ritzii.netlify.app/](https://composable-ai-mock-interview-ritzii.netlify.app/)  
 🔗 **Backend API**: [https://composable-ai-mock-interviewer.onrender.com](https://composable-ai-mock-interviewer.onrender.com)
 
 ---
