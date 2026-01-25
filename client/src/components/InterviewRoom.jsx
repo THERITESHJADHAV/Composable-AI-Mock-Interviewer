@@ -26,9 +26,14 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
 
     useEffect(() => {
         if (scrollRef.current) {
-            scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+            const scroll = () => {
+                scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+            };
+            scroll();
+            // Backup for potential animation delays
+            setTimeout(scroll, 100);
         }
-    }, [history]);
+    }, [history, isLoading]);
 
     const [metadata, setMetadata] = useState(null);
     const [interviewId, setInterviewId] = useState(null);
@@ -70,23 +75,30 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
         setInput('');
         setIsLoading(true);
 
+        // Optimistic UI: Add user message immediately
+        setHistory(prev => [...prev, { role: 'candidate', content: currentAnswer }]);
+
         try {
             const res = await axios.post('http://localhost:5000/api/interview/next', {
                 ...data,
                 resume: undefined,
                 answer: currentAnswer,
-                history: history,
+                history: history, // Send original history (server will append the new answer)
                 metadata: metadata,
                 interviewId: interviewId
             });
 
             setHistory(res.data.history);
             setLastEvaluation(res.data.evaluation);
-            setTurnCount(prev => prev + 1);
-            speak(res.data.question);
 
-            if (turnCount >= 4) {
-                handleFinish(res.data.history);
+            const isFinalTurn = turnCount >= 4; // 0,1,2,3,4 = 5 interchanges. After 5th answer, it's final.
+            setTurnCount(prev => prev + 1);
+
+            if (!isFinalTurn) {
+                speak(res.data.question);
+            } else {
+                speak("Interview complete. Generating your report now.");
+                setTimeout(() => handleFinish(res.data.history), 1500);
             }
         } catch (err) {
             console.error(err);
@@ -150,7 +162,7 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
                 {/* Mobile Header */}
                 <div className="md:hidden flex justify-between items-center p-4 border-b border-white/5 bg-dark/80 backdrop-blur-md sticky top-0 z-10">
                     <h2 className="font-outfit font-bold text-white">{data.role}</h2>
-                    <span className="text-xs text-slate-400 px-2 py-1 bg-white/5 rounded-full">Turn {turnCount + 1}/5</span>
+                    <span className="text-xs text-slate-400 px-2 py-1 bg-white/5 rounded-full">Question {Math.min(turnCount + 1, 6)} of 6</span>
                 </div>
 
                 {/* Progress Bar (Desktop) */}
@@ -181,8 +193,8 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
                                 )}
 
                                 <div className={`max-w-[85%] md:max-w-[70%] p-4 md:p-6 rounded-2xl text-sm md:text-base leading-relaxed ${msg.role === 'interviewer'
-                                        ? 'bg-white/5 border border-white/10 text-slate-200 rounded-tl-none'
-                                        : 'bg-primary text-white shadow-xl shadow-primary/10 rounded-tr-none'
+                                    ? 'bg-white/5 border border-white/10 text-slate-200 rounded-tl-none'
+                                    : 'bg-primary text-white shadow-xl shadow-primary/10 rounded-tr-none'
                                     }`}>
                                     {msg.content}
                                 </div>
@@ -215,8 +227,8 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
                         <button
                             onClick={listen}
                             className={`p-3 rounded-xl transition-all ${isListening
-                                    ? 'bg-red-500/20 text-red-400 border border-red-500/50 animate-pulse'
-                                    : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/5'
+                                ? 'bg-red-500/20 text-red-400 border border-red-500/50 animate-pulse'
+                                : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/5'
                                 }`}
                         >
                             {isListening ? <Mic size={20} /> : <MicOff size={20} />}

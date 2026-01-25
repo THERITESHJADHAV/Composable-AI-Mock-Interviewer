@@ -12,11 +12,17 @@ async function generateQuestion(model, history, role, type, context, metadata) {
     Task:
     Analyze the candidate's last answer and the role requirements. 
     Generate the next follow-up question that is adaptive. 
-    If the candidate missed details, ask for them. If they did well, move to a more complex topic within the ${type} scope.
-    Use the Resume and Job Description to ask specific, relevant questions.
-    Keep the question concise and professional.
     
-    Output ONLY the next question text.
+    CONSTRAINTS:
+    1. Ask ONLY ONE follow-up question (max 2 if they are very closely related).
+    2. BE CONCISE. Shorter is better. Limit your response to 2-3 sentences max.
+    3. Respond like a human interviewer. Avoid long preambles or AI-like summaries.
+    4. VARIATION: Do NOT start your response with "That's good to hear" or "Great choice". 
+    5. Be direct. Analyze their specific answer and jump straight into the next technical follow-up or a brief acknowledgment followed by the question.
+    6. If they did well, acknowledge briefly (e.g., "Makes sense.") and move to a more complex topic.
+    7. Use the Resume and Job Description to stay relevant.
+
+    Output ONLY the next response text.
   `;
 
   try {

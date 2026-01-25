@@ -73,7 +73,11 @@ app.post('/api/interview/start', upload.single('resume'), async (req, res) => {
         Additional User Context:
         ${context || 'N/A'}
 
-        Start the interview by introducing yourself, referencing their background if relevant, and asking the first question based on the job requirements or their skills.`;
+        INSTRUCTIONS:
+        1. Introduce yourself briefly and professionally. 
+        2. BE DIRECT. Do not use generic openers like "That's good to hear". 
+        3. Ask ONLY ONE starting question that dives into their background or the role requirements immediately.
+        4. Be concise. Keep your intro and question under 50 words total.`;
 
         const result = await model.generateContent(initialPrompt);
         const text = result.response.text();
@@ -150,8 +154,16 @@ app.post('/api/interview/next', async (req, res) => {
         // Block 2: Memory Update (Append answer)
         const updatedHistory = [...history, { role: 'candidate', content: answer }];
 
-        // Block 3: Question Generator (Adaptive)
-        const nextQuestion = await generateQuestion(model, updatedHistory, role, type, context, metadata);
+        // Check if this was the 6th answer (final turn for 5 follow-ups)
+        const candidateAnswers = updatedHistory.filter(m => m.role === 'candidate').length;
+
+        let nextQuestion;
+        if (candidateAnswers >= 5) {
+            nextQuestion = "Thank you for your responses. I have enough information now to conclude our interview. I'll generate your performance report in a moment.";
+        } else {
+            // Block 3: Question Generator (Adaptive)
+            nextQuestion = await generateQuestion(model, updatedHistory, role, type, context, metadata);
+        }
 
         // Persist to DB
         if (interviewId) {

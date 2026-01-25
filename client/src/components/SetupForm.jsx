@@ -121,8 +121,8 @@ const SetupForm = ({ onStart }) => {
                             <div
                                 {...getRootProps()}
                                 className={`border-2 border-dashed rounded-xl p-6 transition-all cursor-pointer text-center group ${isDragActive
-                                        ? 'border-primary bg-primary/10'
-                                        : 'border-slate-700/50 hover:border-slate-600 hover:bg-slate-800/30'
+                                    ? 'border-primary bg-primary/10'
+                                    : 'border-slate-700/50 hover:border-slate-600 hover:bg-slate-800/30'
                                     }`}
                             >
                                 <input {...getInputProps()} />
