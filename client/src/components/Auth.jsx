@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { Bot, Mail, Lock, User, ArrowRight, Loader2 } from 'lucide-react';
 import axios from 'axios';
+import { API_URL } from '../config';
 
 const Auth = ({ type }) => {
     const [formData, setFormData] = useState({ name: '', email: '', password: '' });
@@ -19,7 +20,7 @@ const Auth = ({ type }) => {
 
         try {
             const endpoint = isLogin ? '/api/auth/login' : '/api/auth/signup';
-            const response = await axios.post(`http://localhost:5000${endpoint}`, formData);
+            const response = await axios.post(`${API_URL}${endpoint}`, formData);
 
             localStorage.setItem('token', response.data.token);
             localStorage.setItem('user', JSON.stringify(response.data.user));

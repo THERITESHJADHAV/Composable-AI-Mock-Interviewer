@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mic, MicOff, Send, LogOut, CheckCircle2, AlertCircle, ChevronRight, Loader2, Sparkles, User, BrainCircuit, Activity } from 'lucide-react';
 import axios from 'axios';
+import { API_URL } from '../config';
 import { useSpeech } from '../hooks/useSpeech';
 
 const InterviewRoom = ({ data, onFinish, onRestart }) => {
@@ -54,7 +55,7 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
             }
 
             const token = localStorage.getItem('token');
-            const res = await axios.post('http://localhost:5000/api/interview/start', requestData, {
+            const res = await axios.post(`${API_URL}/api/interview/start`, requestData, {
                 headers: {
                     ...(data.resume ? { 'Content-Type': 'multipart/form-data' } : {}),
                     'Authorization': `Bearer ${token}`
@@ -84,7 +85,7 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
 
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.post('http://localhost:5000/api/interview/next', {
+            const res = await axios.post(`${API_URL}/api/interview/next`, {
                 ...data,
                 resume: undefined,
                 answer: currentAnswer,
@@ -118,7 +119,7 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
         setIsLoading(true);
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.post('http://localhost:5000/api/interview/report', {
+            const res = await axios.post(`${API_URL}/api/interview/report`, {
                 ...data,
                 history: finalHistory,
                 interviewId: interviewId
@@ -203,8 +204,8 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
                                 )}
 
                                 <div className={`max-w-[85%] md:max-w-[70%] p-4 md:p-6 rounded-2xl text-sm md:text-base leading-relaxed ${msg.role === 'interviewer'
-                                    ? 'bg-white/5 border border-white/10 text-slate-200 rounded-tl-none'
-                                    : 'bg-primary text-white shadow-xl shadow-primary/10 rounded-tr-none'
+                                        ? 'bg-white/5 border border-white/10 text-slate-200 rounded-tl-none'
+                                        : 'bg-primary text-white shadow-xl shadow-primary/10 rounded-tr-none'
                                     }`}>
                                     {msg.content}
                                 </div>
@@ -237,8 +238,8 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
                         <button
                             onClick={listen}
                             className={`p-3 rounded-xl transition-all ${isListening
-                                ? 'bg-red-500/20 text-red-400 border border-red-500/50 animate-pulse'
-                                : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/5'
+                                    ? 'bg-red-500/20 text-red-400 border border-red-500/50 animate-pulse'
+                                    : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/5'
                                 }`}
                         >
                             {isListening ? <Mic size={20} /> : <MicOff size={20} />}

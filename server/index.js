@@ -16,7 +16,10 @@ const jwt = require('jsonwebtoken');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your_secret_key_change_this_later';
 
-mongoose.connect('mongodb://127.0.0.1:27017/ai-interviewer').then(() => console.log('MongoDB Connected'))
+// Use MongoDB Atlas for production, local for development
+const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/ai-interviewer';
+
+mongoose.connect(MONGODB_URI).then(() => console.log('MongoDB Connected'))
     .catch(err => console.error('MongoDB Connection Error:', err));
 
 app.use(cors());

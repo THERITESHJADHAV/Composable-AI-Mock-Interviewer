@@ -5,6 +5,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, L
 import { Award, TrendingUp, Clock, AlertCircle, ArrowRight, BookOpen } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import InterviewReport from './InterviewReport';
+import { API_URL } from '../config';
 
 const Dashboard = () => {
     const [stats, setStats] = useState(null);
@@ -24,8 +25,8 @@ const Dashboard = () => {
 
                 const config = { headers: { Authorization: `Bearer ${token}` } };
 
-                const statsRes = await axios.get('http://localhost:5000/api/dashboard/stats', config);
-                const interviewsRes = await axios.get('http://localhost:5000/api/dashboard/interviews', config);
+                const statsRes = await axios.get(`${API_URL}/api/dashboard/stats`, config);
+                const interviewsRes = await axios.get(`${API_URL}/api/dashboard/interviews`, config);
 
                 setStats(statsRes.data);
                 setInterviews(interviewsRes.data);
@@ -43,7 +44,7 @@ const Dashboard = () => {
         console.log("Opening report for:", id);
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.get(`http://localhost:5000/api/dashboard/interviews/${id}`, {
+            const res = await axios.get(`${API_URL}/api/dashboard/interviews/${id}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setSelectedInterview(res.data);
