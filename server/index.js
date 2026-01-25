@@ -264,7 +264,7 @@ app.post('/api/interview/next', authenticateToken, async (req, res) => {
             nextQuestion = "Thank you for your responses. I have enough information now to conclude our interview. I'll generate your performance report in a moment.";
         } else {
             // Block 3: Question Generator (Adaptive)
-            nextQuestion = await generateQuestion(model, updatedHistory, role, type, context, metadata, req.body.personality);
+            nextQuestion = await generateQuestion(model, updatedHistory, role, type, context, metadata);
         }
 
         // Persist to DB
