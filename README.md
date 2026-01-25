@@ -12,7 +12,7 @@
 - [🎯 About the Project](#-about-the-project)
 - [✨ Key Features](#-key-features)
 - [🛠️ Tech Stack](#%EF%B8%8F-tech-stack)
-- [🏗️ System Architecture](%EF%B8%8F-system-architecture)
+- [🏗️ System Architecture](#%EF%B8%8F-system-architecture)
 - [🗄️ Database Schema](#%EF%B8%8F-database-schema)
 - [🔄 Interview Flow](-interview-flow)
 - [🚀 Getting Started](#-getting-started)
