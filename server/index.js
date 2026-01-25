@@ -60,7 +60,7 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+const model = genAI.getGenerativeModel({ model: "gemma-3-27b-it" });
 
 // Composable Blocks
 const { generateQuestion } = require('./blocks/questionGenerator');
@@ -264,136 +264,6 @@ app.post('/api/interview/next', authenticateToken, async (req, res) => {
             nextQuestion = "Thank you for your responses. I have enough information now to conclude our interview. I'll generate your performance report in a moment.";
         } else {
             // Block 3: Question Generator (Adaptive)
-            nextQuestion = await generateQuestion(model, updatedHistory, role, type, context, metadata);
-        }
-
-        // Persist to DB
-        if (interviewId) {
-            await Interview.findByIdAndUpdate(interviewId, {
-                $push: {
-                    turns: {
-                        $each: [
-                            { role: 'candidate', content: answer, evaluation: evaluation },
-                            { role: 'interviewer', content: nextQuestion }
-                        ]
-                    }
-                }
-            });
-        }
-
-        res.json({
-            question: nextQuestion,
-            evaluation: evaluation,
-            history: [...updatedHistory, { role: 'interviewer', content: nextQuestion }]
-        });
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({ error: 'Failed to process next turn' });
-    }
-});
-
-app.post('/api/interview/report', authenticateToken, async (req, res) => {
-    try {
-        const { interviewId, history, role, type } = req.body;
-        const report = await generateFinalReport(model, history, role, type);
-
-        if (interviewId) {
-            await Interview.findByIdAndUpdate(interviewId, {
-                report: report
-            });
-        }
-
-        res.json(report);
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({ error: 'Failed to generate report' });
-    }
-});
-
-app.listen(port, () => {
-    console.log(`Server running on port ${port}`);
-});
-
-INSTRUCTIONS:
-1. Introduce yourself briefly and professionally. 
-        2. BE DIRECT.Do not use generic openers like "That's good to hear". 
-        3. Ask ONLY ONE starting question that dives into their background or the role requirements immediately.
-        4. Be concise.Keep your intro and question under 50 words total.`;
-
-        const result = await model.generateContent(initialPrompt);
-        const text = result.response.text();
-
-        // Create new Interview document
-        const newInterview = new Interview({
-            userId,
-            role,
-            type,
-            context,
-            jobDescription,
-            resumeText,
-            turns: [{ role: 'interviewer', content: text }]
-        });
-        await newInterview.save();
-
-        res.json({
-            interviewId: newInterview._id,
-            question: text,
-            history: [{ role: 'interviewer', content: text }],
-            metadata: {
-                resumeText: resumeText || '',
-                jobDescription: jobDescription || ''
-            }
-        });
-    } catch (error) {
-        console.error("API Error (Mocking response):", error.message);
-        // Fallback Mock Response (ONLY FOR DEMO/DEV when API fails)
-        // In a real app we might want to fail hard or handle differently.
-        const mockQuestion = `(Mock AI: API Error) Hello! I'm reviewing your application for ${req.body.role}. Could you introduce yourself?`;
-
-try {
-    const newInterview = new Interview({
-        userId: req.user.userId,
-        role: req.body.role,
-        type: req.body.type,
-        context: req.body.context,
-        jobDescription: req.body.jobDescription,
-        resumeText: "Mock Upload",
-        turns: [{ role: 'interviewer', content: mockQuestion }]
-    });
-    await newInterview.save();
-
-    res.json({
-        interviewId: newInterview._id,
-        question: mockQuestion,
-        history: [{ role: 'interviewer', content: mockQuestion }],
-        metadata: { resumeText: "Mock Resume", jobDescription: req.body.jobDescription }
-    });
-} catch (dbError) {
-    console.error("DB Save Failed in Mock Mode:", dbError);
-    res.status(500).json({ error: 'Failed to start interview' });
-}
-    }
-});
-
-app.post('/api/interview/next', authenticateToken, async (req, res) => {
-    try {
-        const { interviewId, history, answer, role, type, context, metadata } = req.body;
-        // Verify user ownership if needed, but simplistic for now
-
-        // Block 1: Evaluation (Internal)
-        const evaluation = await evaluateAnswer(model, answer, history[history.length - 1].content, metadata);
-
-        // Block 2: Memory Update (Append answer)
-        const updatedHistory = [...history, { role: 'candidate', content: answer }];
-
-        // Check if this was the 6th answer (final turn for 5 follow-ups)
-        const candidateAnswers = updatedHistory.filter(m => m.role === 'candidate').length;
-
-        let nextQuestion;
-        if (candidateAnswers >= 5) {
-            nextQuestion = "Thank you for your responses. I have enough information now to conclude our interview. I'll generate your performance report in a moment.";
-        } else {
-            // Block 3: Question Generator (Adaptive)
             nextQuestion = await generateQuestion(model, updatedHistory, role, type, context, metadata, req.body.personality);
         }
 
@@ -443,4 +313,3 @@ app.post('/api/interview/report', authenticateToken, async (req, res) => {
 app.listen(port, () => {
     console.log(`Server running on port ${port}`);
 });
-
