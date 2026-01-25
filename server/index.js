@@ -23,6 +23,10 @@ app.use(cors());
 app.use(express.json());
 
 // Auth Routes
+// Auth Middleware
+const authenticateToken = require('./middleware/auth');
+
+// Auth Routes (Unchanged)
 app.post('/api/auth/signup', async (req, res) => {
     try {
         const { name, email, password } = req.body;
@@ -56,7 +60,7 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-const model = genAI.getGenerativeModel({ model: "gemma-3-27b-it" });
+const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
 
 // Composable Blocks
 const { generateQuestion } = require('./blocks/questionGenerator');
@@ -69,9 +73,79 @@ const mammoth = require('mammoth');
 
 const upload = multer({ storage: multer.memoryStorage() });
 
-app.post('/api/interview/start', upload.single('resume'), async (req, res) => {
+// --- DASHBOARD ROUTES ---
+
+// Get Aggregated Stats
+app.get('/api/dashboard/stats', authenticateToken, async (req, res) => {
+    try {
+        const userId = req.user.userId;
+        const interviews = await Interview.find({ userId });
+
+        const totalInterviews = interviews.length;
+        const completedInterviews = interviews.filter(i => i.report).length;
+
+        // Calculate Average Score (if scores existed, passing pseudo-score based on turns length/completion)
+        // Extract generic weaknesses from reports
+        let allWeaknesses = [];
+        interviews.forEach(i => {
+            if (i.report && i.report.areasForImprovement) {
+                allWeaknesses = [...allWeaknesses, ...i.report.areasForImprovement];
+            }
+        });
+
+        // Frequency map of weaknesses to find top ones
+        const weaknessCounts = {};
+        allWeaknesses.forEach(w => {
+            weaknessCounts[w] = (weaknessCounts[w] || 0) + 1;
+        });
+
+        const topWeaknesses = Object.entries(weaknessCounts)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([text, count]) => ({ text, count }));
+
+        res.json({
+            totalInterviews,
+            completedInterviews,
+            topWeaknesses,
+            recentActivity: interviews.slice().reverse().slice(0, 5)
+        });
+
+    } catch (error) {
+        console.error("Dashboard Stats Error:", error);
+        res.status(500).json({ error: 'Failed to fetch stats' });
+    }
+});
+
+// Get List of Interviews
+app.get('/api/dashboard/interviews', authenticateToken, async (req, res) => {
+    try {
+        const userId = req.user.userId;
+        const interviews = await Interview.find({ userId }).sort({ createdAt: -1 });
+        res.json(interviews);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to fetch interviews' });
+    }
+});
+
+// Get Interview Details
+app.get('/api/dashboard/interviews/:id', authenticateToken, async (req, res) => {
+    try {
+        const interview = await Interview.findOne({ _id: req.params.id, userId: req.user.userId });
+        if (!interview) return res.status(404).json({ error: 'Interview not found' });
+        res.json(interview);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to fetch interview details' });
+    }
+});
+
+
+// --- INTERVIEW ROUTES ---
+
+app.post('/api/interview/start', authenticateToken, upload.single('resume'), async (req, res) => {
     try {
         const { role, type, context, jobDescription } = req.body;
+        const userId = req.user.userId;
         let resumeText = '';
 
         if (req.file) {
@@ -121,6 +195,7 @@ app.post('/api/interview/start', upload.single('resume'), async (req, res) => {
 
         // Create new Interview document
         const newInterview = new Interview({
+            userId,
             role,
             type,
             context,
@@ -141,13 +216,13 @@ app.post('/api/interview/start', upload.single('resume'), async (req, res) => {
         });
     } catch (error) {
         console.error("API Error (Mocking response):", error.message);
-        // Fallback Mock Response
-        const jdSnippet = req.body.jobDescription ? `I see the job requires "${req.body.jobDescription.slice(0, 50)}..."` : "I'll focus on your general skills.";
-        const mockQuestion = `(Mock AI: API Rate Limit Hit) Hello! I have reviewed your profile for the ${req.body.role} position. ${jdSnippet} Based on your experience, could you tell me more about your most challenging project?`;
+        // Fallback Mock Response (ONLY FOR DEMO/DEV when API fails)
+        // In a real app we might want to fail hard or handle differently.
+        const mockQuestion = `(Mock AI: API Error) Hello! I'm reviewing your application for ${req.body.role}. Could you introduce yourself?`;
 
-        // Even in mock, try to save if DB is up
         try {
             const newInterview = new Interview({
+                userId: req.user.userId,
                 role: req.body.role,
                 type: req.body.type,
                 context: req.body.context,
@@ -158,32 +233,22 @@ app.post('/api/interview/start', upload.single('resume'), async (req, res) => {
             await newInterview.save();
 
             res.json({
-                interviewId: newInterview._id, // Return ID even in mock mode
+                interviewId: newInterview._id,
                 question: mockQuestion,
                 history: [{ role: 'interviewer', content: mockQuestion }],
-                metadata: {
-                    resumeText: "Mock Resume Text",
-                    jobDescription: req.body.jobDescription || "Mock JD"
-                }
+                metadata: { resumeText: "Mock Resume", jobDescription: req.body.jobDescription }
             });
         } catch (dbError) {
             console.error("DB Save Failed in Mock Mode:", dbError);
-            res.json({
-                question: mockQuestion,
-                history: [{ role: 'interviewer', content: mockQuestion }],
-                metadata: {
-                    resumeText: "Mock Resume Text",
-                    jobDescription: req.body.jobDescription || "Mock JD"
-                }
-            });
+            res.status(500).json({ error: 'Failed to start interview' });
         }
     }
 });
 
-app.post('/api/interview/next', async (req, res) => {
+app.post('/api/interview/next', authenticateToken, async (req, res) => {
     try {
         const { interviewId, history, answer, role, type, context, metadata } = req.body;
-        // Note: history from client is trusted for context, but we will save to DB based on ID if present
+        // Verify user ownership if needed, but simplistic for now
 
         // Block 1: Evaluation (Internal)
         const evaluation = await evaluateAnswer(model, answer, history[history.length - 1].content, metadata);
@@ -227,7 +292,7 @@ app.post('/api/interview/next', async (req, res) => {
     }
 });
 
-app.post('/api/interview/report', async (req, res) => {
+app.post('/api/interview/report', authenticateToken, async (req, res) => {
     try {
         const { interviewId, history, role, type } = req.body;
         const report = await generateFinalReport(model, history, role, type);
@@ -248,3 +313,4 @@ app.post('/api/interview/report', async (req, res) => {
 app.listen(port, () => {
     console.log(`Server running on port ${port}`);
 });
+

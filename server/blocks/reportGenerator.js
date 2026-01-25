@@ -13,6 +13,12 @@ async function generateFinalReport(model, history, role, type) {
       "summary": "Overall summary of the candidate's performance",
       "keyStrengths": ["list of key strengths"],
       "areasForImprovement": ["list of areas for improvement"],
+      "skillScores": {
+          "communication": (1-100),
+          "technical": (1-100),
+          "problemSolving": (1-100),
+          "clarity": (1-100)
+      },
       "verdict": "Hire/Strong Hire/No Hire/Maybe",
       "tips": ["actionable tips for the candidate"]
     }
@@ -37,6 +43,12 @@ async function generateFinalReport(model, history, role, type) {
       summary: "(Mock) The candidate showed good potential. Due to API limitations, this is a simulated report.",
       keyStrengths: ["Persistence", "Adaptability"],
       areasForImprovement: ["Handling API limitations"],
+      skillScores: {
+        communication: 85,
+        technical: 75,
+        problemSolving: 80,
+        clarity: 90
+      },
       verdict: "Strong Hire (Mock)",
       tips: ["Prepare for system outages", "Keep confident"]
     };

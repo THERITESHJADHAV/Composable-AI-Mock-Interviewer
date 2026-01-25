@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Briefcase, User, Sparkles, UploadCloud, FileText, CheckCircle2, ChevronRight } from 'lucide-react';
+import { Briefcase, User, Sparkles, UploadCloud, FileText, CheckCircle2, ChevronRight, LayoutDashboard } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 
 const SetupForm = ({ onStart }) => {
@@ -11,6 +12,7 @@ const SetupForm = ({ onStart }) => {
         jobDescription: '',
         resume: null
     });
+    const navigate = useNavigate();
 
     const [isThinking, setIsThinking] = useState(false);
 
@@ -168,23 +170,34 @@ const SetupForm = ({ onStart }) => {
                         </div>
                     </div>
 
-                    <button
-                        type="submit"
-                        disabled={isThinking || !formData.role}
-                        className="w-full bg-gradient-to-r from-primary to-secondary hover:opacity-90 text-white font-bold py-4 rounded-xl shadow-lg shadow-primary/25 transition-all transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 group mt-6"
-                    >
-                        {isThinking ? (
-                            <>
-                                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                                <span>Preparing Interview...</span>
-                            </>
-                        ) : (
-                            <>
-                                <span>Generate Session</span>
-                                <ChevronRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-                            </>
-                        )}
-                    </button>
+                    <div className="flex gap-4 mt-6">
+                        <button
+                            type="button"
+                            onClick={() => navigate('/dashboard')}
+                            className="flex-1 bg-slate-800 hover:bg-slate-700 text-white font-bold py-4 rounded-xl border border-slate-700 transition-all flex items-center justify-center gap-2 group"
+                        >
+                            <LayoutDashboard className="w-5 h-5 text-slate-400 group-hover:text-white" />
+                            <span>Dashboard</span>
+                        </button>
+
+                        <button
+                            type="submit"
+                            disabled={isThinking || !formData.role}
+                            className="flex-[2] bg-gradient-to-r from-primary to-secondary hover:opacity-90 text-white font-bold py-4 rounded-xl shadow-lg shadow-primary/25 transition-all transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 group"
+                        >
+                            {isThinking ? (
+                                <>
+                                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                    <span>Preparing...</span>
+                                </>
+                            ) : (
+                                <>
+                                    <span>Generate Session</span>
+                                    <ChevronRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+                                </>
+                            )}
+                        </button>
+                    </div>
                 </form>
             </motion.div>
         </div>

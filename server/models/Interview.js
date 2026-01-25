@@ -13,6 +13,7 @@ const turnSchema = new mongoose.Schema({
 });
 
 const interviewSchema = new mongoose.Schema({
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     role: { type: String, required: true },
     type: { type: String, required: true },
     context: { type: String },
@@ -24,6 +25,12 @@ const interviewSchema = new mongoose.Schema({
         summary: String,
         keyStrengths: [String],
         areasForImprovement: [String],
+        skillScores: {
+            communication: Number,
+            technical: Number,
+            problemSolving: Number,
+            clarity: Number
+        },
         verdict: String,
         tips: [String]
     },

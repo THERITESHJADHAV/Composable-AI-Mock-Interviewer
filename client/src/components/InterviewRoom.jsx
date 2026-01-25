@@ -53,8 +53,12 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
                 requestData = data;
             }
 
+            const token = localStorage.getItem('token');
             const res = await axios.post('http://localhost:5000/api/interview/start', requestData, {
-                headers: data.resume ? { 'Content-Type': 'multipart/form-data' } : {}
+                headers: {
+                    ...(data.resume ? { 'Content-Type': 'multipart/form-data' } : {}),
+                    'Authorization': `Bearer ${token}`
+                }
             });
 
             setHistory(res.data.history);
@@ -79,6 +83,7 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
         setHistory(prev => [...prev, { role: 'candidate', content: currentAnswer }]);
 
         try {
+            const token = localStorage.getItem('token');
             const res = await axios.post('http://localhost:5000/api/interview/next', {
                 ...data,
                 resume: undefined,
@@ -86,6 +91,8 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
                 history: history, // Send original history (server will append the new answer)
                 metadata: metadata,
                 interviewId: interviewId
+            }, {
+                headers: { 'Authorization': `Bearer ${token}` }
             });
 
             setHistory(res.data.history);
@@ -110,10 +117,13 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
     const handleFinish = async (finalHistory) => {
         setIsLoading(true);
         try {
+            const token = localStorage.getItem('token');
             const res = await axios.post('http://localhost:5000/api/interview/report', {
                 ...data,
                 history: finalHistory,
                 interviewId: interviewId
+            }, {
+                headers: { 'Authorization': `Bearer ${token}` }
             });
             onFinish(res.data);
         } catch (err) {

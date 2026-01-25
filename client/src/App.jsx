@@ -5,6 +5,7 @@ import InterviewRoom from './components/InterviewRoom'
 import Report from './components/Report'
 import LandingPage from './components/LandingPage'
 import Auth from './components/Auth'
+import Dashboard from './components/Dashboard'
 
 const ProtectedRoute = ({ children }) => {
     const token = localStorage.getItem('token');
@@ -42,6 +43,12 @@ function AppContent() {
                 <Route path="/" element={<LandingPage />} />
                 <Route path="/login" element={<Auth type="login" />} />
                 <Route path="/signup" element={<Auth type="signup" />} />
+
+                <Route path="/dashboard" element={
+                    <ProtectedRoute>
+                        <Dashboard />
+                    </ProtectedRoute>
+                } />
 
                 <Route path="/setup" element={
                     <ProtectedRoute>
