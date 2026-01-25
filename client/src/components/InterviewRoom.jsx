@@ -10,6 +10,7 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
     const [isLoading, setIsLoading] = useState(true);
     const [turnCount, setTurnCount] = useState(0);
     const [lastEvaluation, setLastEvaluation] = useState(null);
+    const [personality, setPersonality] = useState('Neutral');
     const { speak, listen, isListening, transcript, setTranscript } = useSpeech();
     const scrollRef = useRef(null);
 
@@ -90,7 +91,8 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
                 answer: currentAnswer,
                 history: history, // Send original history (server will append the new answer)
                 metadata: metadata,
-                interviewId: interviewId
+                interviewId: interviewId,
+                personality: personality
             }, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
@@ -152,19 +154,35 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
                         <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 block">Target Role</label>
                         <p className="text-sm text-white font-medium">{data.role}</p>
                     </div>
-                    <div className="p-4 rounded-xl bg-white/5 border border-white/5">
-                        <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 block">Interview Type</label>
-                        <span className="inline-block px-2 py-1 rounded bg-secondary/20 text-secondary text-xs font-medium border border-secondary/20">
-                            {data.type}
-                        </span>
-                    </div>
-
-                    <div className="flex-1" />
-
-                    <button onClick={onRestart} className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors text-sm">
-                        <LogOut size={16} /> End Session
-                    </button>
+                    <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 block">Interview Type</label>
+                    <span className="inline-block px-2 py-1 rounded bg-secondary/20 text-secondary text-xs font-medium border border-secondary/20">
+                        {data.type}
+                    </span>
                 </div>
+
+                <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+                    <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 block">Interviewer Mode</label>
+                    <div className="flex flex-col gap-2">
+                        {['Friendly', 'Neutral', 'Strict'].map((mode) => (
+                            <button
+                                key={mode}
+                                onClick={() => setPersonality(mode)}
+                                className={`text-left px-3 py-2 rounded-lg text-sm transition-all border ${personality === mode
+                                    ? 'bg-primary/20 border-primary text-primary'
+                                    : 'bg-transparent border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-200'
+                                    }`}
+                            >
+                                {mode}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                <div className="flex-1" />
+
+                <button onClick={onRestart} className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors text-sm">
+                    <LogOut size={16} /> End Session
+                </button>
             </div>
 
             {/* CENTER: Chat Interface */}
@@ -325,7 +343,7 @@ const InterviewRoom = ({ data, onFinish, onRestart }) => {
                     )}
                 </div>
             </div>
-        </div>
+        </div >
     );
 };
 
