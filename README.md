@@ -43,15 +43,8 @@ The **AI Mock Interviewer** is a full-stack web application designed to simulate
 🔗 **Backend API**: [https://composable-ai-mock-interviewer.onrender.com](https://composable-ai-mock-interviewer.onrender.com)
 
 ---
-<div align="center">
-  <video src="https://github.com/THERITESHJADHAV/Composable-AI-Mock-Interviewer/raw/main/docs/composable-ai-mock-interview%20demonstrative%20video%20view.mp4" 
-    width="100%" 
-    autoplay 
-    muted 
-    loop 
-    playsinline>
-  </video>
-</div>
+[Watch Project Demo Video](docs/composable-ai-mock-interview%20demonstrative%20video%20view.mp4)
+---
 
 ## ✨ Key Features
 
