@@ -47,6 +47,7 @@ const formatRelativeTime = (dateStr) => {
 const INTERVIEW_TYPES = [
     {
         id: 'technical',
+        setupType: 'Technical',
         title: 'Technical Interview',
         duration: '30-45 min',
         description: 'DSA, System Design, and coding fundamentals',
@@ -56,6 +57,7 @@ const INTERVIEW_TYPES = [
     },
     {
         id: 'behavioral',
+        setupType: 'HR & Behavioral',
         title: 'HR & Behavioral',
         duration: '20-30 min',
         description: 'Communication, situational awareness, and soft skills',
@@ -65,6 +67,7 @@ const INTERVIEW_TYPES = [
     },
     {
         id: 'project',
+        setupType: 'Project Viva',
         title: 'Project Viva',
         duration: '25-40 min',
         description: 'Deep dive into your projects and practical experience',
@@ -156,32 +159,57 @@ const Dashboard = () => {
         const thisWeekCount = interviews.filter((i) => new Date(i.createdAt).getTime() >= oneWeekAgo).length;
 
         const totalTurns = interviews.reduce((acc, i) => acc + (i.turns?.length || 0), 0);
-        const practiceHours = total > 0 ? Math.max(0.5, (total * 0.4 + totalTurns * 0.05)).toFixed(1) : '0.0';
+        const totalMinutes = interviews.reduce((acc, i) => {
+            if (i.turns && i.turns.length > 0 && i.createdAt) {
+                const start = new Date(i.createdAt).getTime();
+                const lastTurn = i.turns[i.turns.length - 1];
+                const end = lastTurn?.timestamp ? new Date(lastTurn.timestamp).getTime() : start;
+                const mins = Math.max(5, Math.min(60, Math.round((end - start) / 60000)));
+                return acc + mins;
+            }
+            return acc + (i.report ? 20 : 5);
+        }, 0);
+        const practiceHours = total > 0 ? (totalMinutes / 60).toFixed(1) : '0.0';
 
         let growth = 0;
         if (completed.length >= 2) {
             const latest = completed[0].report.overallScore;
             const oldest = completed[completed.length - 1].report.overallScore;
-            growth = Math.max(0, latest - oldest);
-        } else if (completed.length === 1) {
-            growth = Math.round(completed[0].report.overallScore * 0.15);
+            growth = latest - oldest;
         }
 
-        const base = avgScore || 0;
+        const avgSkill = (key) => {
+            const vals = completed
+                .map((i) => i.report?.skillScores?.[key])
+                .filter((v) => typeof v === 'number');
+            return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 0;
+        };
+
+        const isTrendingUp = (key) => {
+            if (completed.length < 2) return false;
+            const latest = completed[0]?.report?.skillScores?.[key];
+            const prev = completed[1]?.report?.skillScores?.[key];
+            return typeof latest === 'number' && typeof prev === 'number' && latest > prev;
+        };
+
         const skills = [
-            { name: 'Problem Solving', value: base ? Math.min(98, base + 7) : 0, trending: base > 0 },
-            { name: 'Communication', value: base ? Math.max(10, base - 6) : 0, trending: base > 0 },
-            { name: 'Technical Depth', value: base, trending: false },
-            { name: 'System Design', value: base ? Math.max(10, base - 13) : 0, trending: base > 0 },
-            { name: 'Code Quality', value: base ? Math.min(95, base + 2) : 0, trending: false },
+            { name: 'Problem Solving', value: avgSkill('problemSolving'), trending: isTrendingUp('problemSolving') },
+            { name: 'Communication', value: avgSkill('communication'), trending: isTrendingUp('communication') },
+            { name: 'Technical Depth', value: avgSkill('technical'), trending: isTrendingUp('technical') },
+            { name: 'Clarity & Structure', value: avgSkill('clarity'), trending: isTrendingUp('clarity') },
+            { name: 'Overall Readiness', value: avgScore, trending: growth > 0 },
         ];
 
         const latestStrength =
-            completed[0]?.report?.strengths?.[0] ||
+            completed[0]?.report?.keyStrengths?.[0] ||
             'Complete a mock interview to unlock personalized strength insights.';
         const topWeakness =
             stats?.topWeaknesses?.[0]?.text ||
-            'System design and structured problem breakdown need consistent practice.';
+            completed[0]?.report?.areasForImprovement?.[0] ||
+            'Complete an interview to identify your top focus areas.';
+        const nextStep =
+            completed[0]?.report?.tips?.[0] ||
+            'Schedule a full mock interview to simulate real conditions and test your readiness.';
 
         return {
             total,
@@ -193,6 +221,7 @@ const Dashboard = () => {
             skills,
             latestStrength,
             topWeakness,
+            nextStep,
         };
     }, [stats, interviews]);
 
@@ -222,9 +251,9 @@ const Dashboard = () => {
 
     const navItems = [
         { id: 'overview', label: 'Dashboard', icon: LayoutGrid, active: true, onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) },
-        { id: 'tech', label: 'Technical', icon: Code2, onClick: () => navigate('/setup') },
-        { id: 'behavioral', label: 'HR & Behavioral', icon: Users, onClick: () => navigate('/setup') },
-        { id: 'project', label: 'Project Viva', icon: Briefcase, onClick: () => navigate('/setup') },
+        { id: 'tech', label: 'Technical', icon: Code2, onClick: () => navigate('/setup', { state: { interviewType: 'Technical' } }) },
+        { id: 'behavioral', label: 'HR & Behavioral', icon: Users, onClick: () => navigate('/setup', { state: { interviewType: 'HR & Behavioral' } }) },
+        { id: 'project', label: 'Project Viva', icon: Briefcase, onClick: () => navigate('/setup', { state: { interviewType: 'Project Viva' } }) },
         { id: 'templates', label: 'Tech Stack Eval', icon: Layers, onClick: () => navigate('/setup') },
         { id: 'reports', label: 'Recent Activity', icon: FileText, onClick: () => document.getElementById('recent-activity')?.scrollIntoView({ behavior: 'smooth' }) },
         { id: 'analytics', label: 'Skill Progress', icon: TrendingUp, onClick: () => document.getElementById('skill-progress')?.scrollIntoView({ behavior: 'smooth' }) },
@@ -459,7 +488,7 @@ const Dashboard = () => {
                             {
                                 icon: TrendingUp,
                                 iconColor: 'text-emerald-400',
-                                value: `+${metrics.growth}%`,
+                                value: `${metrics.growth >= 0 ? '+' : ''}${metrics.growth}%`,
                                 label: 'Skill Growth',
                                 sub: 'Overall improvement',
                             },
@@ -531,7 +560,7 @@ const Dashboard = () => {
                                         </div>
 
                                         <button
-                                            onClick={() => navigate('/setup')}
+                                            onClick={() => navigate('/setup', { state: { interviewType: item.setupType } })}
                                             className="w-full bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 text-white text-sm font-medium py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-indigo-500/15"
                                         >
                                             <Play className="w-3.5 h-3.5" />
@@ -675,7 +704,7 @@ const Dashboard = () => {
                                     <span>Next Step</span>
                                 </div>
                                 <p className="text-xs text-slate-300 leading-relaxed">
-                                    Schedule a full mock interview to simulate real conditions and test your readiness.
+                                    {metrics.nextStep}
                                 </p>
                             </div>
                         </div>

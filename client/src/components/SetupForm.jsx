@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Briefcase, User, Sparkles, UploadCloud, FileText, CheckCircle2, ChevronRight, LayoutDashboard } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 
 const SetupForm = ({ onStart }) => {
+    const location = useLocation();
+    const initialType = location.state?.interviewType || 'Tech';
     const [formData, setFormData] = useState({
         role: '',
-        type: 'Tech',
+        type: initialType,
         context: '',
         jobDescription: '',
         resume: null

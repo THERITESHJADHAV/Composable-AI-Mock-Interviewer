@@ -67,7 +67,7 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-const model = genAI.getGenerativeModel({ model: "gemma-3-27b-it" });
+const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash-lite" });
 
 // Composable Blocks
 const { generateQuestion } = require('./blocks/questionGenerator');
@@ -274,18 +274,21 @@ app.post('/api/interview/next', authenticateToken, async (req, res) => {
             nextQuestion = await generateQuestion(model, updatedHistory, role, type, context, metadata, req.body.personality);
         }
 
-        // Persist to DB
+        // Persist to DB (scoped to authenticated user)
         if (interviewId) {
-            await Interview.findByIdAndUpdate(interviewId, {
-                $push: {
-                    turns: {
-                        $each: [
-                            { role: 'candidate', content: answer, evaluation: evaluation },
-                            { role: 'interviewer', content: nextQuestion }
-                        ]
+            await Interview.findOneAndUpdate(
+                { _id: interviewId, userId: req.user.userId },
+                {
+                    $push: {
+                        turns: {
+                            $each: [
+                                { role: 'candidate', content: answer, evaluation: evaluation },
+                                { role: 'interviewer', content: nextQuestion }
+                            ]
+                        }
                     }
                 }
-            });
+            );
         }
 
         res.json({
@@ -305,9 +308,10 @@ app.post('/api/interview/report', authenticateToken, async (req, res) => {
         const report = await generateFinalReport(model, history, role, type);
 
         if (interviewId) {
-            await Interview.findByIdAndUpdate(interviewId, {
-                report: report
-            });
+            await Interview.findOneAndUpdate(
+                { _id: interviewId, userId: req.user.userId },
+                { report: report }
+            );
         }
 
         res.json(report);
