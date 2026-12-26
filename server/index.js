@@ -73,12 +73,16 @@ const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash-lite" });
 const { generateQuestion } = require('./blocks/questionGenerator');
 const { evaluateAnswer } = require('./blocks/evaluator');
 const { generateFinalReport } = require('./blocks/reportGenerator');
+const { parseResumeFields } = require('./blocks/resumeParser');
 
 const multer = require('multer');
-const pdf = require('pdf-parse');
+const { PDFParse } = require('pdf-parse');
 const mammoth = require('mammoth');
 
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024 }
+});
 
 // --- DASHBOARD ROUTES ---
 
@@ -150,34 +154,41 @@ app.get('/api/dashboard/interviews/:id', authenticateToken, async (req, res) => 
 // --- INTERVIEW ROUTES ---
 
 app.post('/api/interview/start', authenticateToken, upload.single('resume'), async (req, res) => {
+    let resumeText = '';
+    let parsedResume = null;
     try {
         const { role, type, context, jobDescription } = req.body;
         const userId = req.user.userId;
-        let resumeText = '';
 
         if (req.file) {
+            const fileName = (req.file.originalname || '').toLowerCase();
             try {
-                if (req.file.mimetype === 'application/pdf') {
-                    const data = await pdf(req.file.buffer);
-                    resumeText = data.text;
-                } else if (req.file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+                if (req.file.mimetype === 'application/pdf' || fileName.endsWith('.pdf')) {
+                    const parser = new PDFParse({ data: req.file.buffer });
+                    try {
+                        const data = await parser.getText();
+                        resumeText = data?.text || '';
+                    } finally {
+                        await parser.destroy().catch(() => {});
+                    }
+                } else if (
+                    req.file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+                    fileName.endsWith('.docx')
+                ) {
                     const result = await mammoth.extractRawText({ buffer: req.file.buffer });
-                    resumeText = result.value;
+                    resumeText = result?.value || '';
                 } else {
                     resumeText = req.file.buffer.toString('utf8');
                 }
+                resumeText = resumeText.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+                if (resumeText) {
+                    parsedResume = await parseResumeFields(resumeText);
+                }
             } catch (parseError) {
                 console.error("Error parsing resume:", parseError);
-                resumeText = "Error parsing attached resume.";
+                resumeText = "";
             }
         }
-
-        const combinedContext = `
-        Target Role: ${role}
-        Job Description: ${jobDescription || 'Not provided'}
-        Resume Context: ${resumeText.slice(0, 3000)}... (truncated if too long)
-        Additional Context: ${context || ''}
-        `;
 
         const initialPrompt = `You are an expert ${type} interviewer. 
         The candidate is applying for the role of ${role}.
@@ -186,7 +197,7 @@ app.post('/api/interview/start', authenticateToken, upload.single('resume'), asy
         ${jobDescription || 'N/A'}
         
         Candidate's Resume/Extracted Info:
-        ${resumeText || 'N/A'}
+        ${parsedResume ? JSON.stringify(parsedResume, null, 2) : (resumeText || 'N/A')}
         
         Additional User Context:
         ${context || 'N/A'}
@@ -208,6 +219,7 @@ app.post('/api/interview/start', authenticateToken, upload.single('resume'), asy
             context,
             jobDescription,
             resumeText,
+            parsedResume,
             turns: [{ role: 'interviewer', content: text }]
         });
         await newInterview.save();
@@ -218,6 +230,7 @@ app.post('/api/interview/start', authenticateToken, upload.single('resume'), asy
             history: [{ role: 'interviewer', content: text }],
             metadata: {
                 resumeText: resumeText || '',
+                parsedResume: parsedResume || null,
                 jobDescription: jobDescription || ''
             }
         });
@@ -234,7 +247,8 @@ app.post('/api/interview/start', authenticateToken, upload.single('resume'), asy
                 type: req.body.type,
                 context: req.body.context,
                 jobDescription: req.body.jobDescription,
-                resumeText: "Mock Upload",
+                resumeText: resumeText || "Mock Upload",
+                parsedResume: parsedResume || undefined,
                 turns: [{ role: 'interviewer', content: mockQuestion }]
             });
             await newInterview.save();
@@ -243,7 +257,7 @@ app.post('/api/interview/start', authenticateToken, upload.single('resume'), asy
                 interviewId: newInterview._id,
                 question: mockQuestion,
                 history: [{ role: 'interviewer', content: mockQuestion }],
-                metadata: { resumeText: "Mock Resume", jobDescription: req.body.jobDescription }
+                metadata: { resumeText: resumeText || '', parsedResume: parsedResume || null, jobDescription: req.body.jobDescription }
             });
         } catch (dbError) {
             console.error("DB Save Failed in Mock Mode:", dbError);

@@ -3,7 +3,7 @@ async function generateQuestion(model, history, role, type, context, metadata) {
     You are an expert ${type} interviewer.
     Target Role: ${role}
     Job Description: ${metadata?.jobDescription || 'N/A'}
-    Resume Context: ${metadata?.resumeText ? metadata.resumeText.slice(0, 1000) + '...' : 'N/A'}
+    Resume Context: ${metadata?.parsedResume ? JSON.stringify(metadata.parsedResume) : (metadata?.resumeText || 'N/A')}
     Additional Context: ${context}
     
     Interview History:

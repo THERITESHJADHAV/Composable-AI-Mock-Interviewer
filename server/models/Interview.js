@@ -19,6 +19,30 @@ const interviewSchema = new mongoose.Schema({
     context: { type: String },
     jobDescription: { type: String },
     resumeText: { type: String },
+    parsedResume: {
+        candidateName: String,
+        email: String,
+        phone: String,
+        summary: String,
+        skills: [String],
+        experience: [{
+            role: String,
+            company: String,
+            duration: String,
+            highlights: [String]
+        }],
+        projects: [{
+            name: String,
+            techStack: [String],
+            description: String
+        }],
+        education: [{
+            degree: String,
+            institution: String,
+            year: String
+        }],
+        certifications: [String]
+    },
     turns: [turnSchema],
     report: {
         overallScore: Number,
