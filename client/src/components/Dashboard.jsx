@@ -28,11 +28,36 @@ import {
     UploadCloud,
     CheckCircle2,
     AlertCircle,
-    ArrowRight
+    ArrowRight,
+    MessagesSquare,
+    Send,
+    Mic,
+    MicOff,
+    Volume2,
+    VolumeX
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import InterviewReport from './InterviewReport';
 import { API_URL } from '../config';
+import { useSpeech } from '../hooks/useSpeech';
+
+const GroupDiscussionIcon = ({ className = 'w-5 h-5' }) => (
+    <svg viewBox="1 1 22 22" fill="none" className={`${className} scale-125`}>
+        {/* Top person */}
+        <circle cx="12" cy="4.2" r="2.1" fill="currentColor" />
+        <path d="M8.5 9.6c0-1.6 1.5-2.6 3.5-2.6s3.5 1 3.5 2.6v.4H8.5v-.4z" fill="currentColor" />
+        {/* Bottom-left person */}
+        <circle cx="5.2" cy="15" r="2.1" fill="currentColor" />
+        <path d="M1.7 20.4c0-1.6 1.5-2.6 3.5-2.6s3.5 1 3.5 2.6v.4H1.7v-.4z" fill="currentColor" />
+        {/* Bottom-right person */}
+        <circle cx="18.8" cy="15" r="2.1" fill="currentColor" />
+        <path d="M15.3 20.4c0-1.6 1.5-2.6 3.5-2.6s3.5 1 3.5 2.6v.4h-7v-.4z" fill="currentColor" />
+        {/* Connecting circle arcs */}
+        <path d="M7.6 6.8a7 7 0 0 0-3 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        <path d="M16.4 6.8a7 7 0 0 1 3 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        <path d="M9.6 20.3a7.2 7.2 0 0 0 4.8 0" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+);
 
 const formatRelativeTime = (dateStr) => {
     if (!dateStr) return 'Recently';
@@ -118,6 +143,19 @@ const DIFFICULTY_OPTIONS = [
     { id: 'Adaptive', desc: 'AI adjusts difficulty', accent: 'border-purple-500/70 bg-purple-500/10' },
 ];
 
+const GD_TOPICS = [
+    'AI Replacing Entry-Level Jobs: Threat or Opportunity?',
+    'Remote Work vs. In-Office Collaboration',
+    'Startup Culture vs. Corporate Stability for Freshers',
+    'Social Media Regulation: Safety vs. Free Speech',
+];
+
+const GD_PARTICIPANTS = [
+    { name: 'Aarav', role: 'Analytical', color: 'bg-sky-500/20 text-sky-300 border-sky-500/30', avatar: 'bg-sky-500' },
+    { name: 'Maya', role: 'Pragmatic', color: 'bg-rose-500/20 text-rose-300 border-rose-500/30', avatar: 'bg-rose-500' },
+    { name: 'Kabir', role: 'Visionary', color: 'bg-amber-500/20 text-amber-300 border-amber-500/30', avatar: 'bg-amber-500' },
+];
+
 const INTERVIEW_TYPES = [
     {
         id: 'technical',
@@ -170,6 +208,17 @@ const Dashboard = () => {
     const [jobMatchStep, setJobMatchStep] = useState('overview');
     const [stepsBarExpanded, setStepsBarExpanded] = useState(true);
     const [resumePdfUrl, setResumePdfUrl] = useState(null);
+    const [gdStage, setGdStage] = useState('setup');
+    const [gdTopic, setGdTopic] = useState(GD_TOPICS[0]);
+    const [gdMessages, setGdMessages] = useState([]);
+    const [gdInput, setGdInput] = useState('');
+    const [gdLoading, setGdLoading] = useState(false);
+    const [gdError, setGdError] = useState('');
+    const [gdEvaluation, setGdEvaluation] = useState(null);
+    const [gdSpeakingSpeaker, setGdSpeakingSpeaker] = useState(null);
+    const [gdMuted, setGdMuted] = useState(false);
+    const [gdShowTranscript, setGdShowTranscript] = useState(false);
+    const { listen, isListening, transcript, setTranscript } = useSpeech();
 
     useEffect(() => {
         if (resumeFile && (resumeFile.type === 'application/pdf' || resumeFile.name?.toLowerCase().endsWith('.pdf'))) {
@@ -241,6 +290,138 @@ const Dashboard = () => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
         navigate('/login');
+    };
+
+    const stopGdVoice = () => {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+        }
+        setGdSpeakingSpeaker(null);
+    };
+
+    const speakGdMessages = (msgs = []) => {
+        if (gdMuted || !msgs.length || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+            return;
+        }
+        window.speechSynthesis.cancel();
+        const pitchMap = { Aarav: 0.9, Maya: 1.18, Kabir: 0.98 };
+        let idx = 0;
+
+        const speakNext = () => {
+            if (idx >= msgs.length) {
+                setGdSpeakingSpeaker(null);
+                return;
+            }
+            const msg = msgs[idx++];
+            setGdSpeakingSpeaker(msg.speaker);
+            const utterance = new SpeechSynthesisUtterance(msg.content);
+            utterance.rate = 1.05;
+            utterance.pitch = pitchMap[msg.speaker] || 1.0;
+            utterance.onend = speakNext;
+            utterance.onerror = () => setGdSpeakingSpeaker(null);
+            window.speechSynthesis.speak(utterance);
+        };
+
+        speakNext();
+    };
+
+    const callGdApi = async (payload) => {
+        const token = localStorage.getItem('token');
+        const res = await axios.post(`${API_URL}/api/gd/turn`, payload, {
+            headers: { Authorization: `Bearer ${token}` },
+        });
+        return res.data;
+    };
+
+    const submitGdVoiceTurn = async (spokenText) => {
+        const text = (spokenText || '').trim();
+        if (!text || gdLoading) return;
+        stopGdVoice();
+        const candidateName = user?.name?.split(' ')[0] || 'You';
+        const userMsg = { speaker: candidateName, role: 'You', content: text, isUser: true };
+        const updatedHistory = [...gdMessages, userMsg];
+        setGdMessages(updatedHistory);
+        setGdInput('');
+        setGdLoading(true);
+        setGdError('');
+        try {
+            const data = await callGdApi({
+                action: 'turn',
+                topic: gdTopic,
+                userName: candidateName,
+                userMessage: text,
+                history: gdMessages,
+            });
+            const aiMsgs = data.messages || [];
+            setGdMessages([...updatedHistory, ...aiMsgs]);
+            speakGdMessages(aiMsgs);
+        } catch (err) {
+            setGdError(err.response?.data?.error || 'Failed to get AI participant response.');
+        } finally {
+            setGdLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (transcript && activeSection === 'gd' && gdStage === 'live') {
+            const spoken = transcript;
+            setTranscript('');
+            submitGdVoiceTurn(spoken);
+        }
+    }, [transcript]);
+
+    useEffect(() => {
+        return () => stopGdVoice();
+    }, [activeSection]);
+
+    const handleStartGd = async (e) => {
+        e.preventDefault();
+        if (!gdTopic.trim()) return;
+        stopGdVoice();
+        setGdLoading(true);
+        setGdError('');
+        setGdEvaluation(null);
+        try {
+            const data = await callGdApi({
+                action: 'start',
+                topic: gdTopic,
+                userName: user?.name || 'Candidate',
+            });
+            const aiMsgs = data.messages || [];
+            setGdMessages(aiMsgs);
+            setGdStage('live');
+            speakGdMessages(aiMsgs);
+        } catch (err) {
+            setGdError(err.response?.data?.error || 'Failed to start Group Discussion.');
+        } finally {
+            setGdLoading(false);
+        }
+    };
+
+    const handleSendGdPoint = async (e) => {
+        e.preventDefault();
+        await submitGdVoiceTurn(gdInput);
+    };
+
+    const handleEndGd = async () => {
+        stopGdVoice();
+        setGdLoading(true);
+        setGdError('');
+        try {
+            const candidateName = user?.name?.split(' ')[0] || 'You';
+            const data = await callGdApi({
+                action: 'end',
+                topic: gdTopic,
+                userName: candidateName,
+                history: gdMessages,
+            });
+            setGdEvaluation(data.evaluation);
+            setGdStage('report');
+        } catch (err) {
+            setGdError(err.response?.data?.error || 'Failed to evaluate Group Discussion.');
+        } finally {
+            setGdLoading(false);
+        }
     };
 
     const handleAnalyzeJobMatch = async (e) => {
@@ -429,9 +610,9 @@ const Dashboard = () => {
         { id: 'tech', label: 'Technical', icon: Code2, active: activeSection === 'technical', onClick: () => { setActiveSection('technical'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         { id: 'behavioral', label: 'HR & Behavioral', icon: Users, active: activeSection === 'behavioral', onClick: () => { setActiveSection('behavioral'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         { id: 'project', label: 'Project Viva', icon: Briefcase, active: activeSection === 'project', onClick: () => { setActiveSection('project'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
+        { id: 'analytics', label: 'Group Discussion', icon: GroupDiscussionIcon, active: activeSection === 'gd', onClick: () => { setActiveSection('gd'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         { id: 'templates', label: 'Tech Stack Eval', icon: Layers, active: activeSection === 'techstack', onClick: () => { setActiveSection('techstack'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         { id: 'reports', label: 'Job Match', icon: FileText, active: activeSection === 'jobmatch', onClick: () => { setActiveSection('jobmatch'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
-        { id: 'analytics', label: 'Skill Progress', icon: TrendingUp, onClick: () => { setActiveSection('overview'); setTimeout(() => document.getElementById('skill-progress')?.scrollIntoView({ behavior: 'smooth' }), 50); } },
         { id: 'settings', label: 'Account', icon: Settings, onClick: () => setShowUserMenu((v) => !v) },
     ];
 
@@ -1499,6 +1680,324 @@ const Dashboard = () => {
                             </motion.div>
                             );
                         })()}
+                    </motion.main>
+                ) : activeSection === 'gd' ? (
+                    <motion.main
+                        key="gd"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.22, ease: 'easeOut' }}
+                        className="p-6 md:p-8 max-w-[1400px] w-full mx-auto space-y-6"
+                    >
+                        {/* Header */}
+                        <section className="rounded-2xl bg-gradient-to-r from-[#17162b] via-[#1b1834] to-[#12131c] border border-white/[0.08] p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div className="flex items-start gap-4">
+                                <div className="w-12 h-12 rounded-2xl bg-indigo-500/90 flex items-center justify-center text-white shadow-lg shadow-indigo-500/25 shrink-0">
+                                    <GroupDiscussionIcon className="w-6 h-6" />
+                                </div>
+                                <div>
+                                    <h1 className="text-2xl font-bold text-white mb-1">Group Discussion Simulator</h1>
+                                    <p className="text-sm text-slate-400">
+                                        Practice real-time multi-participant Group Discussions with AI peers and get evaluated on communication, leadership, and critical thinking.
+                                    </p>
+                                </div>
+                            </div>
+                            {gdStage !== 'setup' && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setGdStage('setup');
+                                        setGdMessages([]);
+                                        setGdEvaluation(null);
+                                        setGdError('');
+                                    }}
+                                    className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-xs font-medium px-4 py-2.5 rounded-xl transition-colors shrink-0 self-start md:self-center"
+                                >
+                                    New Topic
+                                </button>
+                            )}
+                        </section>
+
+                        {gdError && (
+                            <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs flex items-center gap-2">
+                                <AlertCircle className="w-4 h-4 shrink-0" />
+                                <span>{gdError}</span>
+                            </div>
+                        )}
+
+                        {gdStage === 'setup' && (
+                            <form onSubmit={handleStartGd} className="space-y-6">
+                                <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6 space-y-4">
+                                    <div>
+                                        <label className="text-sm font-semibold text-white block mb-1.5">Discussion Topic</label>
+                                        <input
+                                            type="text"
+                                            value={gdTopic}
+                                            onChange={(e) => setGdTopic(e.target.value)}
+                                            placeholder="Enter any Group Discussion topic..."
+                                            className="w-full bg-[#181924] border border-white/[0.08] rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60"
+                                            required
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <div className="text-xs text-slate-400 mb-2">Popular GD Topics</div>
+                                        <div className="flex flex-wrap gap-2">
+                                            {GD_TOPICS.map((t) => (
+                                                <button
+                                                    key={t}
+                                                    type="button"
+                                                    onClick={() => setGdTopic(t)}
+                                                    className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${
+                                                        gdTopic === t
+                                                            ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40'
+                                                            : 'bg-white/[0.04] text-slate-300 border-white/[0.07] hover:border-white/20'
+                                                    }`}
+                                                >
+                                                    {t}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    {GD_PARTICIPANTS.map((p) => (
+                                        <div key={p.name} className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-4 flex items-center gap-3.5">
+                                            <div className={`w-10 h-10 rounded-full ${p.avatar} flex items-center justify-center text-white font-bold text-sm shrink-0`}>
+                                                {p.name[0]}
+                                            </div>
+                                            <div>
+                                                <div className="text-sm font-semibold text-white">{p.name}</div>
+                                                <div className="text-xs text-slate-400">{p.role} Perspective</div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                <div className="flex justify-end">
+                                    <button
+                                        type="submit"
+                                        disabled={gdLoading || !gdTopic.trim()}
+                                        className="bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 disabled:opacity-60 text-white font-medium text-sm px-6 py-3 rounded-xl flex items-center gap-2 shadow-lg shadow-indigo-500/25 transition-all"
+                                    >
+                                        {gdLoading ? (
+                                            <>
+                                                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                                <span>Starting Discussion...</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Play className="w-4 h-4" />
+                                                <span>Start Group Discussion</span>
+                                            </>
+                                        )}
+                                    </button>
+                                </div>
+                            </form>
+                        )}
+
+                        {gdStage === 'live' && (
+                            <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6 flex flex-col justify-between min-h-[520px] space-y-6">
+                                {/* Top Bar: Topic + Voice Controls */}
+                                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.06]">
+                                    <div>
+                                        <div className="text-[11px] uppercase tracking-wider text-indigo-400 font-semibold">Live Voice Discussion</div>
+                                        <h2 className="text-sm font-semibold text-white">{gdTopic}</h2>
+                                    </div>
+                                    <div className="flex items-center gap-2.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (!gdMuted) stopGdVoice();
+                                                setGdMuted((v) => !v);
+                                            }}
+                                            className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-xs font-medium px-3 py-2 rounded-xl flex items-center gap-1.5 transition-colors"
+                                        >
+                                            {gdMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-indigo-400" />}
+                                            <span>{gdMuted ? 'Unmute AI' : 'Mute AI'}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setGdShowTranscript((v) => !v)}
+                                            className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-xs font-medium px-3 py-2 rounded-xl transition-colors"
+                                        >
+                                            {gdShowTranscript ? 'Hide Captions' : 'Show Transcript'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={gdLoading || gdMessages.filter((m) => m.isUser).length === 0}
+                                            onClick={handleEndGd}
+                                            className="bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 text-emerald-300 border border-emerald-500/30 text-xs font-medium px-4 py-2 rounded-xl transition-colors"
+                                        >
+                                            End & Evaluate GD
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* 4 Participant Stage Cards */}
+                                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                    {[
+                                        ...GD_PARTICIPANTS,
+                                        {
+                                            name: user?.name?.split(' ')[0] || 'You',
+                                            role: 'Candidate',
+                                            avatar: 'bg-indigo-500',
+                                            isCandidate: true,
+                                        },
+                                    ].map((p) => {
+                                        const isSpeaking = p.isCandidate ? isListening : gdSpeakingSpeaker === p.name;
+                                        return (
+                                            <div
+                                                key={p.name}
+                                                className={`rounded-2xl p-5 border flex flex-col items-center text-center transition-all ${
+                                                    isSpeaking
+                                                        ? 'bg-indigo-500/15 border-indigo-400 shadow-lg shadow-indigo-500/20'
+                                                        : 'bg-[#181924] border-white/[0.06]'
+                                                }`}
+                                            >
+                                                <div className="relative mb-3">
+                                                    {isSpeaking && (
+                                                        <span className="absolute -inset-1.5 rounded-full border-2 border-indigo-400 animate-ping opacity-40" />
+                                                    )}
+                                                    <div className={`w-14 h-14 rounded-full ${p.avatar} flex items-center justify-center text-white font-bold text-lg relative`}>
+                                                        {p.name[0]}
+                                                    </div>
+                                                </div>
+                                                <div className="text-sm font-semibold text-white">{p.name}</div>
+                                                <div className="text-xs text-slate-400 mb-2">{p.role}</div>
+                                                <span
+                                                    className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${
+                                                        isSpeaking
+                                                            ? 'bg-indigo-500/25 text-indigo-300'
+                                                            : 'bg-white/[0.05] text-slate-500'
+                                                    }`}
+                                                >
+                                                    {p.isCandidate ? (isListening ? 'Listening...' : 'Ready') : isSpeaking ? 'Speaking...' : 'Listening'}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Active Voice Subtitle / Optional Transcript */}
+                                <div className="bg-[#181924] border border-white/[0.06] rounded-2xl p-4">
+                                    {gdShowTranscript ? (
+                                        <div className="max-h-44 overflow-y-auto space-y-2.5 pr-1">
+                                            {gdMessages.map((msg, idx) => (
+                                                <div key={idx} className="text-xs leading-relaxed">
+                                                    <span className="font-semibold text-indigo-300">{msg.speaker}: </span>
+                                                    <span className="text-slate-300">{msg.content}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <div className="text-center py-2">
+                                            {gdLoading ? (
+                                                <p className="text-xs text-slate-400 italic">AI participants are thinking of their response...</p>
+                                            ) : gdMessages.length > 0 ? (
+                                                <>
+                                                    <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-400">
+                                                        {gdSpeakingSpeaker || gdMessages[gdMessages.length - 1].speaker}
+                                                    </span>
+                                                    <p className="text-sm text-slate-200 mt-1 max-w-2xl mx-auto leading-relaxed">
+                                                        "{(gdMessages.find((m) => m.speaker === gdSpeakingSpeaker) || gdMessages[gdMessages.length - 1]).content}"
+                                                    </p>
+                                                </>
+                                            ) : null}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Center Voice Microphone Control */}
+                                <div className="flex flex-col items-center gap-3 pt-2">
+                                    <button
+                                        type="button"
+                                        disabled={gdLoading}
+                                        onClick={() => {
+                                            stopGdVoice();
+                                            listen();
+                                        }}
+                                        className={`w-16 h-16 rounded-full flex items-center justify-center text-white shadow-xl transition-all ${
+                                            isListening
+                                                ? 'bg-rose-500 animate-pulse shadow-rose-500/40 scale-105'
+                                                : 'bg-gradient-to-r from-indigo-500 to-purple-500 hover:scale-105 shadow-indigo-500/30'
+                                        } disabled:opacity-50`}
+                                        title="Click and speak your point"
+                                    >
+                                        {isListening ? <MicOff className="w-7 h-7" /> : <Mic className="w-7 h-7" />}
+                                    </button>
+                                    <span className="text-xs text-slate-400">
+                                        {isListening
+                                            ? 'Listening to your voice... speak clearly'
+                                            : 'Tap the microphone to speak your point in the discussion'}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+
+                        {gdStage === 'report' && gdEvaluation && (
+                            <div className="space-y-5">
+                                <div className="bg-[#12131c] border border-white/[0.08] rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                                    <div>
+                                        <div className="text-xs text-slate-400 mb-1">GD Performance Score</div>
+                                        <div className="flex items-center gap-3">
+                                            <span className="text-4xl font-bold text-indigo-400">{gdEvaluation.overallScore}%</span>
+                                            <span className="text-xs font-semibold px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                                {gdEvaluation.verdict}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <p className="text-sm text-slate-300 max-w-2xl leading-relaxed">{gdEvaluation.summary}</p>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                                    {[
+                                        { label: 'Communication', val: gdEvaluation.scores?.communication || 0 },
+                                        { label: 'Leadership', val: gdEvaluation.scores?.leadership || 0 },
+                                        { label: 'Critical Thinking', val: gdEvaluation.scores?.criticalThinking || 0 },
+                                        { label: 'Teamwork', val: gdEvaluation.scores?.teamwork || 0 },
+                                    ].map((m) => (
+                                        <div key={m.label} className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-4">
+                                            <div className="flex justify-between text-xs mb-2">
+                                                <span className="text-slate-300 font-medium">{m.label}</span>
+                                                <span className="text-indigo-400 font-bold">{m.val}%</span>
+                                            </div>
+                                            <div className="h-2 rounded-full bg-[#1d1e2c] overflow-hidden">
+                                                <div
+                                                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-500"
+                                                    style={{ width: `${m.val}%` }}
+                                                />
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                    <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-5">
+                                        <h3 className="text-sm font-semibold text-emerald-400 mb-3">Strengths</h3>
+                                        <ul className="space-y-2 text-xs text-slate-300">
+                                            {gdEvaluation.strengths?.map((s, i) => (
+                                                <li key={i} className="bg-[#181924] border border-white/[0.05] rounded-xl p-3">
+                                                    {s}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                    <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-5">
+                                        <h3 className="text-sm font-semibold text-amber-400 mb-3">Areas to Improve</h3>
+                                        <ul className="space-y-2 text-xs text-slate-300">
+                                            {gdEvaluation.improvements?.map((s, i) => (
+                                                <li key={i} className="bg-[#181924] border border-white/[0.05] rounded-xl p-3">
+                                                    {s}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
                     </motion.main>
                 ) : (
                 <motion.main

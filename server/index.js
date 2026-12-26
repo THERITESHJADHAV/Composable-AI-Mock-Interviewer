@@ -75,6 +75,7 @@ const { evaluateAnswer } = require('./blocks/evaluator');
 const { generateFinalReport } = require('./blocks/reportGenerator');
 const { parseResumeFields } = require('./blocks/resumeParser');
 const { analyzeJobMatch } = require('./blocks/jobMatcher');
+const { runGroupDiscussion } = require('./blocks/groupDiscussion');
 
 const multer = require('multer');
 const { PDFParse } = require('pdf-parse');
@@ -365,6 +366,22 @@ app.post('/api/job-match/analyze', authenticateToken, upload.single('resume'), a
     } catch (error) {
         console.error('Job Match Error:', error.message);
         res.status(500).json({ error: error.message || 'Failed to analyze job match' });
+    }
+});
+
+// --- GROUP DISCUSSION SIMULATOR ---
+
+app.post('/api/gd/turn', authenticateToken, async (req, res) => {
+    try {
+        const { topic, userName, userMessage, history, action } = req.body;
+        if (!topic || !topic.trim()) {
+            return res.status(400).json({ error: 'Discussion topic is required.' });
+        }
+        const data = await runGroupDiscussion({ topic: topic.trim(), userName, userMessage, history, action });
+        res.json(data);
+    } catch (error) {
+        console.error('GD Error:', error.message);
+        res.status(500).json({ error: error.message || 'Failed to process group discussion turn' });
     }
 });
 
