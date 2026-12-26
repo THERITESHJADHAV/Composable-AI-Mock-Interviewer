@@ -7,10 +7,11 @@ import { useDropzone } from 'react-dropzone';
 const SetupForm = ({ onStart }) => {
     const location = useLocation();
     const initialType = location.state?.interviewType || 'Tech';
+    const initialContext = location.state?.context || '';
     const [formData, setFormData] = useState({
         role: '',
         type: initialType,
-        context: '',
+        context: initialContext,
         jobDescription: '',
         resume: null
     });

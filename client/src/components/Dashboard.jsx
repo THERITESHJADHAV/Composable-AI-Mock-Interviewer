@@ -83,6 +83,7 @@ const Dashboard = () => {
     const [loading, setLoading] = useState(true);
     const [selectedInterview, setSelectedInterview] = useState(null);
     const [sidebarExpanded, setSidebarExpanded] = useState(false);
+    const [activeSection, setActiveSection] = useState('overview');
     const [searchQuery, setSearchQuery] = useState('');
     const [showAllActivity, setShowAllActivity] = useState(false);
     const [showNotifications, setShowNotifications] = useState(false);
@@ -159,16 +160,16 @@ const Dashboard = () => {
         const thisWeekCount = interviews.filter((i) => new Date(i.createdAt).getTime() >= oneWeekAgo).length;
 
         const totalTurns = interviews.reduce((acc, i) => acc + (i.turns?.length || 0), 0);
-        const totalMinutes = interviews.reduce((acc, i) => {
+        const getDurationMins = (i) => {
             if (i.turns && i.turns.length > 0 && i.createdAt) {
                 const start = new Date(i.createdAt).getTime();
                 const lastTurn = i.turns[i.turns.length - 1];
                 const end = lastTurn?.timestamp ? new Date(lastTurn.timestamp).getTime() : start;
-                const mins = Math.max(5, Math.min(60, Math.round((end - start) / 60000)));
-                return acc + mins;
+                return Math.max(5, Math.min(60, Math.round((end - start) / 60000)));
             }
-            return acc + (i.report ? 20 : 5);
-        }, 0);
+            return i.report ? 20 : 5;
+        };
+        const totalMinutes = interviews.reduce((acc, i) => acc + getDurationMins(i), 0);
         const practiceHours = total > 0 ? (totalMinutes / 60).toFixed(1) : '0.0';
 
         let growth = 0;
@@ -211,6 +212,19 @@ const Dashboard = () => {
             completed[0]?.report?.tips?.[0] ||
             'Schedule a full mock interview to simulate real conditions and test your readiness.';
 
+        const techInterviews = interviews.filter((i) => {
+            const t = (i.type || '').toLowerCase();
+            return !t.includes('hr') && !t.includes('behav') && !t.includes('project') && !t.includes('viva');
+        });
+        const techCompleted = techInterviews.filter((i) => i.report && typeof i.report.overallScore === 'number');
+        const techAvgScore = techCompleted.length
+            ? Math.round(techCompleted.reduce((acc, i) => acc + i.report.overallScore, 0) / techCompleted.length)
+            : 0;
+        let techImprovement = 0;
+        if (techCompleted.length >= 2) {
+            techImprovement = techCompleted[0].report.overallScore - techCompleted[techCompleted.length - 1].report.overallScore;
+        }
+
         return {
             total,
             completedCount: stats?.completedInterviews ?? completed.length,
@@ -222,6 +236,11 @@ const Dashboard = () => {
             latestStrength,
             topWeakness,
             nextStep,
+            techInterviews,
+            techCompletedCount: techCompleted.length,
+            techAvgScore,
+            techImprovement,
+            getDurationMins,
         };
     }, [stats, interviews]);
 
@@ -238,6 +257,19 @@ const Dashboard = () => {
         return showAllActivity ? list : list.slice(0, 4);
     }, [interviews, searchQuery, showAllActivity]);
 
+    const filteredTechInterviews = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        const list = metrics.techInterviews || [];
+        return q
+            ? list.filter(
+                  (i) =>
+                      i.role?.toLowerCase().includes(q) ||
+                      i.type?.toLowerCase().includes(q) ||
+                      i.report?.verdict?.toLowerCase().includes(q)
+              )
+            : list;
+    }, [metrics.techInterviews, searchQuery]);
+
     const getInterviewStyle = (type = '') => {
         const t = type.toLowerCase();
         if (t.includes('hr') || t.includes('behav')) {
@@ -250,13 +282,13 @@ const Dashboard = () => {
     };
 
     const navItems = [
-        { id: 'overview', label: 'Dashboard', icon: LayoutGrid, active: true, onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) },
-        { id: 'tech', label: 'Technical', icon: Code2, onClick: () => navigate('/setup', { state: { interviewType: 'Technical' } }) },
+        { id: 'overview', label: 'Dashboard', icon: LayoutGrid, active: activeSection === 'overview', onClick: () => { setActiveSection('overview'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
+        { id: 'tech', label: 'Technical', icon: Code2, active: activeSection === 'technical', onClick: () => { setActiveSection('technical'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         { id: 'behavioral', label: 'HR & Behavioral', icon: Users, onClick: () => navigate('/setup', { state: { interviewType: 'HR & Behavioral' } }) },
         { id: 'project', label: 'Project Viva', icon: Briefcase, onClick: () => navigate('/setup', { state: { interviewType: 'Project Viva' } }) },
         { id: 'templates', label: 'Tech Stack Eval', icon: Layers, onClick: () => navigate('/setup') },
-        { id: 'reports', label: 'Recent Activity', icon: FileText, onClick: () => document.getElementById('recent-activity')?.scrollIntoView({ behavior: 'smooth' }) },
-        { id: 'analytics', label: 'Skill Progress', icon: TrendingUp, onClick: () => document.getElementById('skill-progress')?.scrollIntoView({ behavior: 'smooth' }) },
+        { id: 'reports', label: 'Recent Activity', icon: FileText, onClick: () => { setActiveSection('overview'); setTimeout(() => document.getElementById('recent-activity')?.scrollIntoView({ behavior: 'smooth' }), 50); } },
+        { id: 'analytics', label: 'Skill Progress', icon: TrendingUp, onClick: () => { setActiveSection('overview'); setTimeout(() => document.getElementById('skill-progress')?.scrollIntoView({ behavior: 'smooth' }), 50); } },
         { id: 'settings', label: 'Account', icon: Settings, onClick: () => setShowUserMenu((v) => !v) },
     ];
 
@@ -288,7 +320,7 @@ const Dashboard = () => {
 
             {/* Left Sidebar */}
             <aside
-                className={`sticky top-0 h-screen bg-[#0c0d14] border-r border-white/[0.06] flex flex-col justify-between py-4 transition-all duration-200 z-40 shrink-0 ${
+                className={`sticky top-0 h-screen bg-[#0c0d14] border-r border-white/[0.06] flex flex-col justify-between py-4 transition-all duration-300 ease-out z-40 shrink-0 ${
                     sidebarExpanded ? 'w-52 px-3' : 'w-[68px] items-center'
                 }`}
             >
@@ -319,21 +351,31 @@ const Dashboard = () => {
                         {navItems.map((item) => {
                             const Icon = item.icon;
                             return (
-                                <button
+                                <motion.button
                                     key={item.id}
                                     onClick={item.onClick}
                                     title={item.label}
-                                    className={`flex items-center gap-3 rounded-xl transition-all ${
+                                    whileHover={{ scale: 1.04 }}
+                                    whileTap={{ scale: 0.95 }}
+                                    transition={{ type: 'spring', stiffness: 400, damping: 25 }}
+                                    className={`relative flex items-center gap-3 rounded-xl transition-colors duration-200 ${
                                         sidebarExpanded ? 'w-full px-3 py-2.5' : 'w-10 h-10 justify-center'
                                     } ${
                                         item.active
-                                            ? 'bg-indigo-500/15 text-indigo-400 border border-indigo-500/30'
+                                            ? 'text-indigo-400'
                                             : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
                                     }`}
                                 >
-                                    <Icon className="w-[18px] h-[18px] shrink-0" />
-                                    {sidebarExpanded && <span className="text-sm font-medium truncate">{item.label}</span>}
-                                </button>
+                                    {item.active && (
+                                        <motion.span
+                                            layoutId="sidebarActiveBg"
+                                            transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                                            className="absolute inset-0 rounded-xl bg-indigo-500/15 border border-indigo-500/30"
+                                        />
+                                    )}
+                                    <Icon className="w-[18px] h-[18px] shrink-0 relative z-10" />
+                                    {sidebarExpanded && <span className="text-sm font-medium truncate relative z-10">{item.label}</span>}
+                                </motion.button>
                             );
                         })}
                     </nav>
@@ -434,7 +476,199 @@ const Dashboard = () => {
                 </header>
 
                 {/* Page Body */}
-                <main className="p-6 md:p-8 max-w-[1400px] w-full mx-auto space-y-8">
+                <AnimatePresence mode="wait">
+                {activeSection === 'technical' ? (
+                    <motion.main
+                        key="technical"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.22, ease: 'easeOut' }}
+                        className="p-6 md:p-8 max-w-[1400px] w-full mx-auto space-y-6"
+                    >
+                        {/* Technical Hero Card */}
+                        <motion.section
+                            initial={{ opacity: 0, y: 12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            className="rounded-2xl bg-gradient-to-r from-[#17162b] via-[#1b1834] to-[#12131c] border border-white/[0.08] p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6"
+                        >
+                            <div className="flex items-start gap-5">
+                                <div className="w-14 h-14 rounded-2xl bg-indigo-500/90 flex items-center justify-center text-white shadow-lg shadow-indigo-500/25 shrink-0">
+                                    <Code2 className="w-7 h-7" />
+                                </div>
+                                <div>
+                                    <h1 className="text-2xl font-bold text-white mb-1">Technical Interview</h1>
+                                    <p className="text-sm text-slate-400 mb-3.5">DSA, System Design, and coding fundamentals</p>
+                                    <div className="flex flex-wrap gap-2">
+                                        {['Data Structures', 'Algorithms', 'System Design', 'OOP', 'Database'].map((tag) => (
+                                            <span
+                                                key={tag}
+                                                className="text-xs px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25"
+                                            >
+                                                {tag}
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button
+                                onClick={() => navigate('/setup', { state: { interviewType: 'Technical' } })}
+                                className="bg-[#7b6ef6] hover:bg-[#6d5ff0] text-white font-medium text-sm px-5 py-2.5 rounded-xl flex items-center gap-2 shadow-lg shadow-indigo-500/25 transition-all self-start md:self-center shrink-0"
+                            >
+                                <Play className="w-4 h-4" />
+                                <span>Start Now</span>
+                            </button>
+                        </motion.section>
+
+                        {/* 3 Technical Stats Cards */}
+                        <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                            {[
+                                { value: metrics.techCompletedCount, label: 'Sessions Completed' },
+                                { value: `${metrics.techAvgScore}%`, label: 'Average Score' },
+                                { value: `${metrics.techImprovement >= 0 ? '+' : ''}${metrics.techImprovement}%`, label: 'Improvement' },
+                            ].map((stat) => (
+                                <div
+                                    key={stat.label}
+                                    className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6 text-center"
+                                >
+                                    <div className="text-3xl font-bold text-[#818cf8] mb-1.5">{stat.value}</div>
+                                    <div className="text-xs text-slate-400">{stat.label}</div>
+                                </div>
+                            ))}
+                        </section>
+
+                        {/* Quick Practice & Full Interview Cards */}
+                        <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6 flex flex-col justify-between">
+                                <div>
+                                    <h2 className="text-base font-semibold text-white mb-2">Quick Practice</h2>
+                                    <p className="text-xs text-slate-400 mb-6 leading-relaxed">
+                                        15-minute focused session on specific topics. Great for daily practice.
+                                    </p>
+                                </div>
+                                <button
+                                    onClick={() =>
+                                        navigate('/setup', {
+                                            state: {
+                                                interviewType: 'Technical',
+                                                context: '15-minute Quick Practice session focused on core DSA and coding fundamentals',
+                                            },
+                                        })
+                                    }
+                                    className="self-start bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-xs font-medium px-4 py-2.5 rounded-xl transition-colors"
+                                >
+                                    Start Quick Session
+                                </button>
+                            </div>
+
+                            <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6 flex flex-col justify-between">
+                                <div>
+                                    <h2 className="text-base font-semibold text-white mb-2">Full Interview</h2>
+                                    <p className="text-xs text-slate-400 mb-6 leading-relaxed">
+                                        Complete 30-45 minute session simulating a real interview experience.
+                                    </p>
+                                </div>
+                                <button
+                                    onClick={() =>
+                                        navigate('/setup', {
+                                            state: {
+                                                interviewType: 'Technical',
+                                                context: 'Full 30-45 minute technical interview simulation covering DSA, System Design, and architecture',
+                                            },
+                                        })
+                                    }
+                                    className="self-start bg-[#7b6ef6] hover:bg-[#6d5ff0] text-white text-xs font-medium px-5 py-2.5 rounded-xl shadow-lg shadow-indigo-500/20 transition-all"
+                                >
+                                    Start Full Interview
+                                </button>
+                            </div>
+                        </section>
+
+                        {/* Past Sessions */}
+                        <section className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6">
+                            <h2 className="text-base font-semibold text-white mb-4">Past Sessions</h2>
+
+                            <div className="space-y-3">
+                                {filteredTechInterviews.length > 0 ? (
+                                    filteredTechInterviews.map((interview, index) => {
+                                        const hasReport = Boolean(interview.report);
+                                        const prev = filteredTechInterviews[index + 1];
+                                        const delta =
+                                            hasReport && prev?.report
+                                                ? interview.report.overallScore - prev.report.overallScore
+                                                : null;
+
+                                        return (
+                                            <div
+                                                key={interview._id}
+                                                className="bg-[#181924] hover:bg-[#1e202e] border border-white/[0.05] rounded-xl p-4 flex items-center justify-between gap-4 transition-all"
+                                            >
+                                                <div className="flex items-center gap-3.5 min-w-0">
+                                                    <div className="w-9 h-9 rounded-lg bg-white/[0.05] border border-white/[0.06] flex items-center justify-center text-xs font-medium text-slate-400 shrink-0">
+                                                        #{index + 1}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <h4 className="text-sm font-medium text-white truncate">
+                                                            {interview.role || `Session ${index + 1}`}
+                                                        </h4>
+                                                        <p className="text-xs text-slate-400">
+                                                            {formatRelativeTime(interview.createdAt)} • {metrics.getDurationMins(interview)} min
+                                                        </p>
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex items-center gap-4 shrink-0">
+                                                    {hasReport ? (
+                                                        <div className="text-right">
+                                                            <div className="text-sm font-semibold text-white">
+                                                                {interview.report.overallScore}%
+                                                            </div>
+                                                            {delta !== null && (
+                                                                <div
+                                                                    className={`text-[11px] font-medium ${
+                                                                        delta >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                                                                    }`}
+                                                                >
+                                                                    {delta >= 0 ? `+${delta}%` : `${delta}%`}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    ) : (
+                                                        <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                                                            In Progress
+                                                        </span>
+                                                    )}
+
+                                                    <button
+                                                        onClick={() => handleViewReport(interview._id)}
+                                                        className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-xs font-medium px-3.5 py-2 rounded-lg transition-colors"
+                                                    >
+                                                        View Report
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })
+                                ) : (
+                                    <div className="text-center py-10 text-slate-500 text-sm">
+                                        {searchQuery
+                                            ? 'No technical sessions match your search.'
+                                            : 'No technical sessions yet. Click Start Now to begin!'}
+                                    </div>
+                                )}
+                            </div>
+                        </section>
+                    </motion.main>
+                ) : (
+                <motion.main
+                    key="overview"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.22, ease: 'easeOut' }}
+                    className="p-6 md:p-8 max-w-[1400px] w-full mx-auto space-y-8"
+                >
                     {/* Welcome Banner */}
                     <motion.section
                         initial={{ opacity: 0, y: 12 }}
@@ -709,7 +943,9 @@ const Dashboard = () => {
                             </div>
                         </div>
                     </section>
-                </main>
+                </motion.main>
+                )}
+                </AnimatePresence>
             </div>
         </div>
     );
