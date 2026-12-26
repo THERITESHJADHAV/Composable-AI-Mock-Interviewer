@@ -25,7 +25,7 @@ const Auth = ({ type }) => {
             localStorage.setItem('token', response.data.token);
             localStorage.setItem('user', JSON.stringify(response.data.user));
 
-            navigate('/setup');
+            navigate('/dashboard');
         } catch (err) {
             setError(err.response?.data?.error || 'Authentication failed. Please try again.');
         } finally {
