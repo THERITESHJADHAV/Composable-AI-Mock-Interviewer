@@ -44,6 +44,76 @@ const formatRelativeTime = (dateStr) => {
     return new Date(dateStr).toLocaleDateString();
 };
 
+const CATEGORY_VIEWS = {
+    technical: {
+        title: 'Technical Interview',
+        setupType: 'Technical',
+        description: 'DSA, System Design, and coding fundamentals',
+        tags: ['Data Structures', 'Algorithms', 'System Design', 'OOP', 'Database'],
+        icon: Code2,
+        iconBg: 'bg-indigo-500/90',
+        quickContext: '15-minute Quick Practice session focused on core DSA and coding fundamentals',
+        fullContext: 'Full 30-45 minute technical interview simulation covering DSA, System Design, and architecture',
+        emptyText: 'No technical sessions yet. Click Start Now to begin!',
+        matches: (type = '') => {
+            const t = type.toLowerCase();
+            return !t.includes('hr') && !t.includes('behav') && !t.includes('project') && !t.includes('viva');
+        },
+    },
+    behavioral: {
+        title: 'HR & Behavioral',
+        setupType: 'HR & Behavioral',
+        description: 'Communication, situational awareness, and soft skills',
+        tags: ['Leadership', 'Teamwork', 'Conflict Resolution', 'Career Goals', 'Strengths'],
+        icon: Users,
+        iconBg: 'bg-rose-500/90',
+        quickContext: '15-minute Quick Practice session on behavioral and situational questions',
+        fullContext: 'Full 30-45 minute HR & Behavioral interview simulation',
+        emptyText: 'No HR & Behavioral sessions yet. Click Start Now to begin!',
+        matches: (type = '') => {
+            const t = type.toLowerCase();
+            return t.includes('hr') || t.includes('behav');
+        },
+    },
+    project: {
+        title: 'Project Viva',
+        setupType: 'Project Viva',
+        description: 'Deep dive into your projects and practical experience',
+        tags: ['Architecture', 'Decisions', 'Challenges', 'Tech Stack', 'Impact'],
+        icon: Briefcase,
+        iconBg: 'bg-purple-500/90',
+        quickContext: '15-minute Quick Practice viva focused on project architecture and key decisions',
+        fullContext: 'Full 30-45 minute Project Viva deep dive into architecture, challenges, and impact',
+        emptyText: 'No Project Viva sessions yet. Click Start Now to begin!',
+        matches: (type = '') => {
+            const t = type.toLowerCase();
+            return t.includes('project') || t.includes('viva');
+        },
+    },
+};
+
+const TECH_STACK_OPTIONS = [
+    { id: 'JavaScript', category: 'Language', badge: 'JS', badgeBg: 'bg-amber-400 text-slate-950' },
+    { id: 'React', category: 'Frontend', badge: '⚛', badgeBg: 'bg-sky-500/20 text-sky-400' },
+    { id: 'Node.js', category: 'Backend', badge: 'JS', badgeBg: 'bg-emerald-500/20 text-emerald-400' },
+    { id: 'Python', category: 'Language', badge: 'Py', badgeBg: 'bg-blue-500/20 text-amber-300' },
+    { id: 'SQL', category: 'Database', badge: 'DB', badgeBg: 'bg-indigo-500/20 text-indigo-300' },
+    { id: 'TypeScript', category: 'Language', badge: 'TS', badgeBg: 'bg-blue-600 text-white' },
+    { id: 'DSA', category: 'Fundamentals', badge: '#', badgeBg: 'bg-rose-500/20 text-rose-300' },
+    { id: 'System Design', category: 'Architecture', badge: 'SD', badgeBg: 'bg-amber-500/20 text-amber-300' },
+    { id: 'Docker', category: 'DevOps', badge: 'DK', badgeBg: 'bg-cyan-500/20 text-cyan-300' },
+    { id: 'AWS', category: 'Cloud', badge: '☁', badgeBg: 'bg-slate-200/15 text-white' },
+    { id: 'MongoDB', category: 'Database', badge: 'MG', badgeBg: 'bg-emerald-500/20 text-emerald-300' },
+    { id: 'Machine Learning', category: 'AI/ML', badge: 'AI', badgeBg: 'bg-purple-500/20 text-purple-300' },
+];
+
+const DIFFICULTY_OPTIONS = [
+    { id: 'Easy', desc: 'Fundamentals & basics', accent: 'border-emerald-500/70 bg-emerald-500/10' },
+    { id: 'Medium', desc: 'Practical application', accent: 'border-indigo-500/70 bg-indigo-500/10' },
+    { id: 'Hard', desc: 'Advanced concepts', accent: 'border-rose-500/70 bg-rose-500/10' },
+    { id: 'Adaptive', desc: 'AI adjusts difficulty', accent: 'border-purple-500/70 bg-purple-500/10' },
+];
+
 const INTERVIEW_TYPES = [
     {
         id: 'technical',
@@ -84,6 +154,8 @@ const Dashboard = () => {
     const [selectedInterview, setSelectedInterview] = useState(null);
     const [sidebarExpanded, setSidebarExpanded] = useState(false);
     const [activeSection, setActiveSection] = useState('overview');
+    const [selectedTech, setSelectedTech] = useState('JavaScript');
+    const [selectedDifficulty, setSelectedDifficulty] = useState('Easy');
     const [searchQuery, setSearchQuery] = useState('');
     const [showAllActivity, setShowAllActivity] = useState(false);
     const [showNotifications, setShowNotifications] = useState(false);
@@ -212,18 +284,28 @@ const Dashboard = () => {
             completed[0]?.report?.tips?.[0] ||
             'Schedule a full mock interview to simulate real conditions and test your readiness.';
 
-        const techInterviews = interviews.filter((i) => {
-            const t = (i.type || '').toLowerCase();
-            return !t.includes('hr') && !t.includes('behav') && !t.includes('project') && !t.includes('viva');
+        const getCategoryMetrics = (matcher) => {
+            const list = interviews.filter((i) => matcher(i.type));
+            const done = list.filter((i) => i.report && typeof i.report.overallScore === 'number');
+            const avg = done.length
+                ? Math.round(done.reduce((acc, i) => acc + i.report.overallScore, 0) / done.length)
+                : 0;
+            const improvement =
+                done.length >= 2 ? done[0].report.overallScore - done[done.length - 1].report.overallScore : 0;
+            return { list, completedCount: done.length, avgScore: avg, improvement };
+        };
+
+        const techMastery = {};
+        TECH_STACK_OPTIONS.forEach((tech) => {
+            const needle = tech.id.toLowerCase();
+            const matching = completed.filter((i) => {
+                const hay = `${i.role || ''} ${i.context || ''} ${i.jobDescription || ''}`.toLowerCase();
+                return hay.includes(needle);
+            });
+            techMastery[tech.id] = matching.length
+                ? Math.round(matching.reduce((acc, i) => acc + i.report.overallScore, 0) / matching.length)
+                : 0;
         });
-        const techCompleted = techInterviews.filter((i) => i.report && typeof i.report.overallScore === 'number');
-        const techAvgScore = techCompleted.length
-            ? Math.round(techCompleted.reduce((acc, i) => acc + i.report.overallScore, 0) / techCompleted.length)
-            : 0;
-        let techImprovement = 0;
-        if (techCompleted.length >= 2) {
-            techImprovement = techCompleted[0].report.overallScore - techCompleted[techCompleted.length - 1].report.overallScore;
-        }
 
         return {
             total,
@@ -236,10 +318,8 @@ const Dashboard = () => {
             latestStrength,
             topWeakness,
             nextStep,
-            techInterviews,
-            techCompletedCount: techCompleted.length,
-            techAvgScore,
-            techImprovement,
+            getCategoryMetrics,
+            techMastery,
             getDurationMins,
         };
     }, [stats, interviews]);
@@ -257,9 +337,16 @@ const Dashboard = () => {
         return showAllActivity ? list : list.slice(0, 4);
     }, [interviews, searchQuery, showAllActivity]);
 
-    const filteredTechInterviews = useMemo(() => {
+    const activeCategory = CATEGORY_VIEWS[activeSection] || null;
+    const categoryMetrics = useMemo(() => {
+        if (!activeCategory) return null;
+        return metrics.getCategoryMetrics(activeCategory.matches);
+    }, [activeCategory, metrics]);
+
+    const filteredCategoryInterviews = useMemo(() => {
+        if (!categoryMetrics) return [];
         const q = searchQuery.trim().toLowerCase();
-        const list = metrics.techInterviews || [];
+        const list = categoryMetrics.list;
         return q
             ? list.filter(
                   (i) =>
@@ -268,7 +355,7 @@ const Dashboard = () => {
                       i.report?.verdict?.toLowerCase().includes(q)
               )
             : list;
-    }, [metrics.techInterviews, searchQuery]);
+    }, [categoryMetrics, searchQuery]);
 
     const getInterviewStyle = (type = '') => {
         const t = type.toLowerCase();
@@ -284,9 +371,9 @@ const Dashboard = () => {
     const navItems = [
         { id: 'overview', label: 'Dashboard', icon: LayoutGrid, active: activeSection === 'overview', onClick: () => { setActiveSection('overview'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         { id: 'tech', label: 'Technical', icon: Code2, active: activeSection === 'technical', onClick: () => { setActiveSection('technical'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
-        { id: 'behavioral', label: 'HR & Behavioral', icon: Users, onClick: () => navigate('/setup', { state: { interviewType: 'HR & Behavioral' } }) },
-        { id: 'project', label: 'Project Viva', icon: Briefcase, onClick: () => navigate('/setup', { state: { interviewType: 'Project Viva' } }) },
-        { id: 'templates', label: 'Tech Stack Eval', icon: Layers, onClick: () => navigate('/setup') },
+        { id: 'behavioral', label: 'HR & Behavioral', icon: Users, active: activeSection === 'behavioral', onClick: () => { setActiveSection('behavioral'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
+        { id: 'project', label: 'Project Viva', icon: Briefcase, active: activeSection === 'project', onClick: () => { setActiveSection('project'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
+        { id: 'templates', label: 'Tech Stack Eval', icon: Layers, active: activeSection === 'techstack', onClick: () => { setActiveSection('techstack'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         { id: 'reports', label: 'Recent Activity', icon: FileText, onClick: () => { setActiveSection('overview'); setTimeout(() => document.getElementById('recent-activity')?.scrollIntoView({ behavior: 'smooth' }), 50); } },
         { id: 'analytics', label: 'Skill Progress', icon: TrendingUp, onClick: () => { setActiveSection('overview'); setTimeout(() => document.getElementById('skill-progress')?.scrollIntoView({ behavior: 'smooth' }), 50); } },
         { id: 'settings', label: 'Account', icon: Settings, onClick: () => setShowUserMenu((v) => !v) },
@@ -477,56 +564,60 @@ const Dashboard = () => {
 
                 {/* Page Body */}
                 <AnimatePresence mode="wait">
-                {activeSection === 'technical' ? (
+                {activeCategory && categoryMetrics ? (
                     <motion.main
-                        key="technical"
+                        key={activeSection}
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -8 }}
                         transition={{ duration: 0.22, ease: 'easeOut' }}
                         className="p-6 md:p-8 max-w-[1400px] w-full mx-auto space-y-6"
                     >
-                        {/* Technical Hero Card */}
-                        <motion.section
-                            initial={{ opacity: 0, y: 12 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            className="rounded-2xl bg-gradient-to-r from-[#17162b] via-[#1b1834] to-[#12131c] border border-white/[0.08] p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6"
-                        >
-                            <div className="flex items-start gap-5">
-                                <div className="w-14 h-14 rounded-2xl bg-indigo-500/90 flex items-center justify-center text-white shadow-lg shadow-indigo-500/25 shrink-0">
-                                    <Code2 className="w-7 h-7" />
-                                </div>
-                                <div>
-                                    <h1 className="text-2xl font-bold text-white mb-1">Technical Interview</h1>
-                                    <p className="text-sm text-slate-400 mb-3.5">DSA, System Design, and coding fundamentals</p>
-                                    <div className="flex flex-wrap gap-2">
-                                        {['Data Structures', 'Algorithms', 'System Design', 'OOP', 'Database'].map((tag) => (
-                                            <span
-                                                key={tag}
-                                                className="text-xs px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25"
-                                            >
-                                                {tag}
-                                            </span>
-                                        ))}
+                        {/* Category Hero Card */}
+                        {(() => {
+                            const CatIcon = activeCategory.icon;
+                            return (
+                                <section className="rounded-2xl bg-gradient-to-r from-[#17162b] via-[#1b1834] to-[#12131c] border border-white/[0.08] p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+                                    <div className="flex items-start gap-5">
+                                        <div className={`w-14 h-14 rounded-2xl ${activeCategory.iconBg} flex items-center justify-center text-white shadow-lg shrink-0`}>
+                                            <CatIcon className="w-7 h-7" />
+                                        </div>
+                                        <div>
+                                            <h1 className="text-2xl font-bold text-white mb-1">{activeCategory.title}</h1>
+                                            <p className="text-sm text-slate-400 mb-3.5">{activeCategory.description}</p>
+                                            <div className="flex flex-wrap gap-2">
+                                                {activeCategory.tags.map((tag) => (
+                                                    <span
+                                                        key={tag}
+                                                        className="text-xs px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25"
+                                                    >
+                                                        {tag}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        </div>
                                     </div>
-                                </div>
-                            </div>
 
-                            <button
-                                onClick={() => navigate('/setup', { state: { interviewType: 'Technical' } })}
-                                className="bg-[#7b6ef6] hover:bg-[#6d5ff0] text-white font-medium text-sm px-5 py-2.5 rounded-xl flex items-center gap-2 shadow-lg shadow-indigo-500/25 transition-all self-start md:self-center shrink-0"
-                            >
-                                <Play className="w-4 h-4" />
-                                <span>Start Now</span>
-                            </button>
-                        </motion.section>
+                                    <button
+                                        onClick={() => navigate('/setup', { state: { interviewType: activeCategory.setupType } })}
+                                        className="bg-[#7b6ef6] hover:bg-[#6d5ff0] text-white font-medium text-sm px-5 py-2.5 rounded-xl flex items-center gap-2 shadow-lg shadow-indigo-500/25 transition-all self-start md:self-center shrink-0"
+                                    >
+                                        <Play className="w-4 h-4" />
+                                        <span>Start Now</span>
+                                    </button>
+                                </section>
+                            );
+                        })()}
 
-                        {/* 3 Technical Stats Cards */}
+                        {/* 3 Stats Cards */}
                         <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
                             {[
-                                { value: metrics.techCompletedCount, label: 'Sessions Completed' },
-                                { value: `${metrics.techAvgScore}%`, label: 'Average Score' },
-                                { value: `${metrics.techImprovement >= 0 ? '+' : ''}${metrics.techImprovement}%`, label: 'Improvement' },
+                                { value: categoryMetrics.completedCount, label: 'Sessions Completed' },
+                                { value: `${categoryMetrics.avgScore}%`, label: 'Average Score' },
+                                {
+                                    value: `${categoryMetrics.improvement >= 0 ? '+' : ''}${categoryMetrics.improvement}%`,
+                                    label: 'Improvement',
+                                },
                             ].map((stat) => (
                                 <div
                                     key={stat.label}
@@ -551,8 +642,8 @@ const Dashboard = () => {
                                     onClick={() =>
                                         navigate('/setup', {
                                             state: {
-                                                interviewType: 'Technical',
-                                                context: '15-minute Quick Practice session focused on core DSA and coding fundamentals',
+                                                interviewType: activeCategory.setupType,
+                                                context: activeCategory.quickContext,
                                             },
                                         })
                                     }
@@ -573,8 +664,8 @@ const Dashboard = () => {
                                     onClick={() =>
                                         navigate('/setup', {
                                             state: {
-                                                interviewType: 'Technical',
-                                                context: 'Full 30-45 minute technical interview simulation covering DSA, System Design, and architecture',
+                                                interviewType: activeCategory.setupType,
+                                                context: activeCategory.fullContext,
                                             },
                                         })
                                     }
@@ -590,10 +681,10 @@ const Dashboard = () => {
                             <h2 className="text-base font-semibold text-white mb-4">Past Sessions</h2>
 
                             <div className="space-y-3">
-                                {filteredTechInterviews.length > 0 ? (
-                                    filteredTechInterviews.map((interview, index) => {
+                                {filteredCategoryInterviews.length > 0 ? (
+                                    filteredCategoryInterviews.map((interview, index) => {
                                         const hasReport = Boolean(interview.report);
-                                        const prev = filteredTechInterviews[index + 1];
+                                        const prev = filteredCategoryInterviews[index + 1];
                                         const delta =
                                             hasReport && prev?.report
                                                 ? interview.report.overallScore - prev.report.overallScore
@@ -652,13 +743,112 @@ const Dashboard = () => {
                                     })
                                 ) : (
                                     <div className="text-center py-10 text-slate-500 text-sm">
-                                        {searchQuery
-                                            ? 'No technical sessions match your search.'
-                                            : 'No technical sessions yet. Click Start Now to begin!'}
+                                        {searchQuery ? 'No sessions match your search.' : activeCategory.emptyText}
                                     </div>
                                 )}
                             </div>
                         </section>
+                    </motion.main>
+                ) : activeSection === 'techstack' ? (
+                    <motion.main
+                        key="techstack"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.22, ease: 'easeOut' }}
+                        className="p-6 md:p-8 max-w-[1400px] w-full mx-auto space-y-8"
+                    >
+                        {/* Centered Header */}
+                        <section className="text-center pt-2 pb-1">
+                            <div className="w-14 h-14 rounded-2xl bg-[#7b6ef6] flex items-center justify-center text-white shadow-lg shadow-indigo-500/30 mx-auto mb-4">
+                                <Layers className="w-7 h-7" />
+                            </div>
+                            <h1 className="text-2xl md:text-3xl font-bold text-white mb-2">Tech Stack Evaluation</h1>
+                            <p className="text-sm text-slate-400 max-w-lg mx-auto">
+                                Quick, focused assessment of your technical knowledge. Choose a technology and difficulty to begin.
+                            </p>
+                        </section>
+
+                        {/* Select Technology */}
+                        <section>
+                            <h2 className="text-sm font-semibold text-white mb-4">Select Technology</h2>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+                                {TECH_STACK_OPTIONS.map((tech) => {
+                                    const isSelected = selectedTech === tech.id;
+                                    const mastery = metrics.techMastery[tech.id] || 0;
+                                    return (
+                                        <button
+                                            key={tech.id}
+                                            type="button"
+                                            onClick={() => setSelectedTech(tech.id)}
+                                            className={`text-center rounded-2xl p-4 border transition-all flex flex-col items-center ${
+                                                isSelected
+                                                    ? 'bg-indigo-500/10 border-indigo-500 shadow-lg shadow-indigo-500/15'
+                                                    : 'bg-[#12131c] border-white/[0.07] hover:border-white/20'
+                                            }`}
+                                        >
+                                            <div
+                                                className={`w-9 h-9 rounded-xl ${tech.badgeBg} flex items-center justify-center text-xs font-bold mb-3`}
+                                            >
+                                                {tech.badge}
+                                            </div>
+                                            <div className="text-sm font-semibold text-white mb-0.5">{tech.id}</div>
+                                            <div className="text-[11px] text-slate-400 mb-3">{tech.category}</div>
+                                            <div className="w-full h-1.5 rounded-full bg-[#1d1e2c] overflow-hidden mb-1.5">
+                                                <div
+                                                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-500"
+                                                    style={{ width: `${mastery}%` }}
+                                                />
+                                            </div>
+                                            <div className="text-[11px] text-slate-500">{mastery}% mastery</div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </section>
+
+                        {/* Select Difficulty */}
+                        <section>
+                            <h2 className="text-sm font-semibold text-white mb-4">Select Difficulty</h2>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                                {DIFFICULTY_OPTIONS.map((diff) => {
+                                    const isSelected = selectedDifficulty === diff.id;
+                                    return (
+                                        <button
+                                            key={diff.id}
+                                            type="button"
+                                            onClick={() => setSelectedDifficulty(diff.id)}
+                                            className={`text-left rounded-2xl p-4 border transition-all ${
+                                                isSelected
+                                                    ? diff.accent
+                                                    : 'bg-[#12131c] border-white/[0.07] hover:border-white/20'
+                                            }`}
+                                        >
+                                            <div className="text-sm font-semibold text-white mb-1">{diff.id}</div>
+                                            <div className="text-xs text-slate-400">{diff.desc}</div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </section>
+
+                        {/* Start Evaluation CTA */}
+                        <div className="flex justify-center pt-2">
+                            <button
+                                onClick={() =>
+                                    navigate('/setup', {
+                                        state: {
+                                            interviewType: 'Technical',
+                                            context: `Tech Stack Evaluation: ${selectedTech} (${selectedDifficulty} difficulty). Focus specifically on ${selectedTech} concepts, best practices, and problem solving.`,
+                                        },
+                                    })
+                                }
+                                className="bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 text-white font-medium text-sm px-7 py-3.5 rounded-xl flex items-center gap-2.5 shadow-lg shadow-indigo-500/25 transition-all"
+                            >
+                                <Sparkles className="w-4 h-4" />
+                                <span>Start {selectedTech} Evaluation ({selectedDifficulty})</span>
+                            </button>
+                        </div>
                     </motion.main>
                 ) : (
                 <motion.main
@@ -753,7 +943,7 @@ const Dashboard = () => {
                         <div className="flex items-center justify-between mb-4">
                             <h2 className="text-lg font-semibold text-white">Choose Interview Type</h2>
                             <button
-                                onClick={() => navigate('/setup')}
+                                onClick={() => { setActiveSection('techstack'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                                 className="text-xs font-medium text-indigo-400 hover:text-indigo-300 flex items-center gap-1 transition-colors"
                             >
                                 Try Tech Stack Eval <ChevronRight className="w-3.5 h-3.5" />
