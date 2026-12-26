@@ -17,7 +17,23 @@ async function generateWithFallback(prompt) {
  * Runs a Group Discussion turn ('start', 'turn', or 'end') with 3 AI participants
  * (Aarav, Maya, Kabir) and evaluates the candidate at the end.
  */
-async function runGroupDiscussion({ topic, userName = 'Candidate', userMessage = '', history = [], action = 'turn' }) {
+async function runGroupDiscussion({ topic, userName = 'Candidate', userMessage = '', history = [], previousTopics = [], action = 'turn' }) {
+
+  if (action === 'topic') {
+    const avoidList = previousTopics.length ? previousTopics.join(' | ') : 'None';
+    const prompt = `
+Generate ONE unique, realistic, and recent Group Discussion (GD) topic that is commonly asked in real company hiring or campus placement interviews (e.g., tech, AI, business strategy, workplace culture, sustainability, fintech, or current affairs).
+Do NOT repeat or closely paraphrase any of these topics: ${avoidList}
+
+Return ONLY valid JSON:
+{
+  "topic": "Concise, thought-provoking GD topic title (8-16 words)"
+}
+`;
+    const result = await generateWithFallback(prompt);
+    const text = result.response.text().replace(/```json|```/g, '').trim();
+    return JSON.parse(text);
+  }
 
   if (action === 'start') {
     const prompt = `

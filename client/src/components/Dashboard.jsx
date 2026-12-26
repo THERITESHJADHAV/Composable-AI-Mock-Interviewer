@@ -210,9 +210,12 @@ const Dashboard = () => {
     const [resumePdfUrl, setResumePdfUrl] = useState(null);
     const [gdStage, setGdStage] = useState('setup');
     const [gdTopic, setGdTopic] = useState(GD_TOPICS[0]);
+    const [gdPreviousTopics, setGdPreviousTopics] = useState(GD_TOPICS);
+    const [gdTopicLoading, setGdTopicLoading] = useState(false);
     const [gdMessages, setGdMessages] = useState([]);
     const [gdInput, setGdInput] = useState('');
     const [gdLoading, setGdLoading] = useState(false);
+    const [gdEvaluating, setGdEvaluating] = useState(false);
     const [gdError, setGdError] = useState('');
     const [gdEvaluation, setGdEvaluation] = useState(null);
     const [gdSpeakingSpeaker, setGdSpeakingSpeaker] = useState(null);
@@ -497,6 +500,27 @@ const Dashboard = () => {
         return () => stopGdVoice();
     }, [activeSection]);
 
+    const handleGenerateGdTopic = async () => {
+        if (gdTopicLoading) return;
+        setGdTopicLoading(true);
+        setGdError('');
+        try {
+            const avoid = Array.from(new Set([...gdPreviousTopics, gdTopic].filter(Boolean)));
+            const data = await callGdApi({
+                action: 'topic',
+                previousTopics: avoid,
+            });
+            if (data?.topic) {
+                setGdTopic(data.topic);
+                setGdPreviousTopics((prev) => [...prev, data.topic]);
+            }
+        } catch (err) {
+            setGdError(err.response?.data?.error || 'Failed to generate a new GD topic.');
+        } finally {
+            setGdTopicLoading(false);
+        }
+    };
+
     const handleStartGd = async (e) => {
         e.preventDefault();
         if (!gdTopic.trim()) return;
@@ -532,10 +556,12 @@ const Dashboard = () => {
     };
 
     const handleEndGd = async () => {
+        gdLiveRef.current = false;
         stopGdVoice();
-        setGdPaused(false);
-        gdPausedRef.current = false;
-        gdLiveRef.current = true;
+        if (isListening) {
+            stopListening();
+        }
+        setGdEvaluating(true);
         setGdLoading(true);
         setGdError('');
         try {
@@ -544,7 +570,7 @@ const Dashboard = () => {
                 action: 'end',
                 topic: gdTopic,
                 userName: candidateName,
-                history: gdMessages,
+                history: gdHistoryRef.current.length ? gdHistoryRef.current : gdMessages,
             });
             setGdEvaluation(data.evaluation);
             setGdStage('report');
@@ -552,6 +578,7 @@ const Dashboard = () => {
             setGdError(err.response?.data?.error || 'Failed to evaluate Group Discussion.');
         } finally {
             setGdLoading(false);
+            setGdEvaluating(false);
         }
     };
 
@@ -1861,12 +1888,32 @@ const Dashboard = () => {
                             <form onSubmit={handleStartGd} className="space-y-6">
                                 <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6 space-y-4">
                                     <div>
-                                        <label className="text-sm font-semibold text-white block mb-1.5">Discussion Topic</label>
+                                        <div className="flex items-center justify-between mb-1.5">
+                                            <label className="text-sm font-semibold text-white">Discussion Topic</label>
+                                            <button
+                                                type="button"
+                                                disabled={gdTopicLoading}
+                                                onClick={handleGenerateGdTopic}
+                                                className="bg-indigo-500/15 hover:bg-indigo-500/25 disabled:opacity-50 text-indigo-300 border border-indigo-500/30 text-xs font-medium px-3 py-1.5 rounded-xl flex items-center gap-1.5 transition-colors"
+                                            >
+                                                {gdTopicLoading ? (
+                                                    <>
+                                                        <div className="w-3.5 h-3.5 border-2 border-indigo-300/30 border-t-indigo-300 rounded-full animate-spin" />
+                                                        <span>Generating...</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Sparkles className="w-3.5 h-3.5" />
+                                                        <span>Ask AI</span>
+                                                    </>
+                                                )}
+                                            </button>
+                                        </div>
                                         <input
                                             type="text"
                                             value={gdTopic}
                                             onChange={(e) => setGdTopic(e.target.value)}
-                                            placeholder="Enter any Group Discussion topic..."
+                                            placeholder="Enter any Group Discussion topic or click Ask AI..."
                                             className="w-full bg-[#181924] border border-white/[0.08] rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60"
                                             required
                                         />
@@ -1974,11 +2021,18 @@ const Dashboard = () => {
                                         </button>
                                         <button
                                             type="button"
-                                            disabled={gdLoading || gdMessages.filter((m) => m.isUser).length === 0}
+                                            disabled={gdEvaluating || gdMessages.length === 0}
                                             onClick={handleEndGd}
-                                            className="bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 text-emerald-300 border border-emerald-500/30 text-xs font-medium px-4 py-2 rounded-xl transition-colors"
+                                            className="bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 text-emerald-300 border border-emerald-500/30 text-xs font-medium px-4 py-2 rounded-xl transition-colors flex items-center gap-2"
                                         >
-                                            End & Evaluate GD
+                                            {gdEvaluating ? (
+                                                <>
+                                                    <div className="w-3.5 h-3.5 border-2 border-emerald-300/30 border-t-emerald-300 rounded-full animate-spin" />
+                                                    <span>Evaluating...</span>
+                                                </>
+                                            ) : (
+                                                <span>End & Evaluate GD</span>
+                                            )}
                                         </button>
                                     </div>
                                 </div>

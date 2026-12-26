@@ -373,11 +373,18 @@ app.post('/api/job-match/analyze', authenticateToken, upload.single('resume'), a
 
 app.post('/api/gd/turn', authenticateToken, async (req, res) => {
     try {
-        const { topic, userName, userMessage, history, action } = req.body;
-        if (!topic || !topic.trim()) {
+        const { topic, userName, userMessage, history, previousTopics, action } = req.body;
+        if (action !== 'topic' && (!topic || !topic.trim())) {
             return res.status(400).json({ error: 'Discussion topic is required.' });
         }
-        const data = await runGroupDiscussion({ topic: topic.trim(), userName, userMessage, history, action });
+        const data = await runGroupDiscussion({
+            topic: (topic || '').trim(),
+            userName,
+            userMessage,
+            history,
+            previousTopics,
+            action
+        });
         res.json(data);
     } catch (error) {
         console.error('GD Error:', error.message);
