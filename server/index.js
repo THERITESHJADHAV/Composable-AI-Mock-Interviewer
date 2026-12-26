@@ -74,6 +74,7 @@ const { generateQuestion } = require('./blocks/questionGenerator');
 const { evaluateAnswer } = require('./blocks/evaluator');
 const { generateFinalReport } = require('./blocks/reportGenerator');
 const { parseResumeFields } = require('./blocks/resumeParser');
+const { analyzeJobMatch } = require('./blocks/jobMatcher');
 
 const multer = require('multer');
 const { PDFParse } = require('pdf-parse');
@@ -83,6 +84,32 @@ const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 10 * 1024 * 1024 }
 });
+
+async function extractResumeText(file) {
+    if (!file) return '';
+    const fileName = (file.originalname || '').toLowerCase();
+    let text = '';
+
+    if (file.mimetype === 'application/pdf' || fileName.endsWith('.pdf')) {
+        const parser = new PDFParse({ data: file.buffer });
+        try {
+            const data = await parser.getText();
+            text = data?.text || '';
+        } finally {
+            await parser.destroy().catch(() => {});
+        }
+    } else if (
+        file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+        fileName.endsWith('.docx')
+    ) {
+        const result = await mammoth.extractRawText({ buffer: file.buffer });
+        text = result?.value || '';
+    } else {
+        text = file.buffer.toString('utf8');
+    }
+
+    return text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 
 // --- DASHBOARD ROUTES ---
 
@@ -161,26 +188,8 @@ app.post('/api/interview/start', authenticateToken, upload.single('resume'), asy
         const userId = req.user.userId;
 
         if (req.file) {
-            const fileName = (req.file.originalname || '').toLowerCase();
             try {
-                if (req.file.mimetype === 'application/pdf' || fileName.endsWith('.pdf')) {
-                    const parser = new PDFParse({ data: req.file.buffer });
-                    try {
-                        const data = await parser.getText();
-                        resumeText = data?.text || '';
-                    } finally {
-                        await parser.destroy().catch(() => {});
-                    }
-                } else if (
-                    req.file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-                    fileName.endsWith('.docx')
-                ) {
-                    const result = await mammoth.extractRawText({ buffer: req.file.buffer });
-                    resumeText = result?.value || '';
-                } else {
-                    resumeText = req.file.buffer.toString('utf8');
-                }
-                resumeText = resumeText.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+                resumeText = await extractResumeText(req.file);
                 if (resumeText) {
                     parsedResume = await parseResumeFields(resumeText);
                 }
@@ -332,6 +341,30 @@ app.post('/api/interview/report', authenticateToken, async (req, res) => {
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: 'Failed to generate report' });
+    }
+});
+
+// --- JOB MATCH & ATS OPTIMIZER ---
+
+app.post('/api/job-match/analyze', authenticateToken, upload.single('resume'), async (req, res) => {
+    try {
+        const jobDescription = (req.body.jobDescription || '').trim();
+        let resumeText = (req.body.resumeText || '').trim();
+
+        if (req.file) {
+            const extracted = await extractResumeText(req.file);
+            if (extracted) resumeText = extracted;
+        }
+
+        if (!jobDescription || !resumeText) {
+            return res.status(400).json({ error: 'Both a Job Description and a Resume (text or file) are required.' });
+        }
+
+        const analysis = await analyzeJobMatch(resumeText, jobDescription);
+        res.json({ ...analysis, extractedResumeText: resumeText });
+    } catch (error) {
+        console.error('Job Match Error:', error.message);
+        res.status(500).json({ error: error.message || 'Failed to analyze job match' });
     }
 });
 

@@ -24,7 +24,11 @@ import {
     Calendar,
     Brain,
     LogOut,
-    X
+    X,
+    UploadCloud,
+    CheckCircle2,
+    AlertCircle,
+    ArrowRight
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import InterviewReport from './InterviewReport';
@@ -157,6 +161,24 @@ const Dashboard = () => {
     const [selectedTech, setSelectedTech] = useState('JavaScript');
     const [selectedDifficulty, setSelectedDifficulty] = useState('Easy');
     const [searchQuery, setSearchQuery] = useState('');
+    const [jobDesc, setJobDesc] = useState('');
+    const [resumeInputText, setResumeInputText] = useState('');
+    const [resumeFile, setResumeFile] = useState(null);
+    const [matchLoading, setMatchLoading] = useState(false);
+    const [matchError, setMatchError] = useState('');
+    const [matchResult, setMatchResult] = useState(null);
+    const [jobMatchStep, setJobMatchStep] = useState('overview');
+    const [stepsBarExpanded, setStepsBarExpanded] = useState(true);
+    const [resumePdfUrl, setResumePdfUrl] = useState(null);
+
+    useEffect(() => {
+        if (resumeFile && (resumeFile.type === 'application/pdf' || resumeFile.name?.toLowerCase().endsWith('.pdf'))) {
+            const url = URL.createObjectURL(resumeFile);
+            setResumePdfUrl(url);
+            return () => URL.revokeObjectURL(url);
+        }
+        setResumePdfUrl(null);
+    }, [resumeFile]);
     const [showAllActivity, setShowAllActivity] = useState(false);
     const [showNotifications, setShowNotifications] = useState(false);
     const [showUserMenu, setShowUserMenu] = useState(false);
@@ -219,6 +241,40 @@ const Dashboard = () => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
         navigate('/login');
+    };
+
+    const handleAnalyzeJobMatch = async (e) => {
+        e.preventDefault();
+        if (!jobDesc.trim() || (!resumeFile && !resumeInputText.trim())) {
+            setMatchError('Please provide both a Job Description and a Resume (upload file or paste text).');
+            return;
+        }
+        setMatchLoading(true);
+        setMatchError('');
+        try {
+            const token = localStorage.getItem('token');
+            const formData = new FormData();
+            formData.append('jobDescription', jobDesc);
+            formData.append('resumeText', resumeInputText);
+            if (resumeFile) {
+                formData.append('resume', resumeFile);
+            }
+            const res = await axios.post(`${API_URL}/api/job-match/analyze`, formData, {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    'Content-Type': 'multipart/form-data',
+                },
+            });
+            setMatchResult(res.data);
+            setJobMatchStep('overview');
+            if (res.data.extractedResumeText && !resumeInputText.trim()) {
+                setResumeInputText(res.data.extractedResumeText);
+            }
+        } catch (err) {
+            setMatchError(err.response?.data?.error || 'Failed to analyze job match. Please try again.');
+        } finally {
+            setMatchLoading(false);
+        }
     };
 
     const metrics = useMemo(() => {
@@ -374,7 +430,7 @@ const Dashboard = () => {
         { id: 'behavioral', label: 'HR & Behavioral', icon: Users, active: activeSection === 'behavioral', onClick: () => { setActiveSection('behavioral'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         { id: 'project', label: 'Project Viva', icon: Briefcase, active: activeSection === 'project', onClick: () => { setActiveSection('project'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         { id: 'templates', label: 'Tech Stack Eval', icon: Layers, active: activeSection === 'techstack', onClick: () => { setActiveSection('techstack'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
-        { id: 'reports', label: 'Recent Activity', icon: FileText, onClick: () => { setActiveSection('overview'); setTimeout(() => document.getElementById('recent-activity')?.scrollIntoView({ behavior: 'smooth' }), 50); } },
+        { id: 'reports', label: 'Job Match', icon: FileText, active: activeSection === 'jobmatch', onClick: () => { setActiveSection('jobmatch'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
         { id: 'analytics', label: 'Skill Progress', icon: TrendingUp, onClick: () => { setActiveSection('overview'); setTimeout(() => document.getElementById('skill-progress')?.scrollIntoView({ behavior: 'smooth' }), 50); } },
         { id: 'settings', label: 'Account', icon: Settings, onClick: () => setShowUserMenu((v) => !v) },
     ];
@@ -513,7 +569,8 @@ const Dashboard = () => {
 
             {/* Main Content */}
             <div className="flex-1 flex flex-col min-w-0">
-                {/* Top Header */}
+                {/* Top Header (hidden during Job Match results view for full-screen workspace) */}
+                {!(activeSection === 'jobmatch' && matchResult) && (
                 <header className="sticky top-0 z-30 h-16 bg-[#09090f]/85 backdrop-blur-md border-b border-white/[0.06] px-6 md:px-8 flex items-center justify-between gap-4">
                     <div className="relative w-full max-w-xs sm:max-w-sm">
                         <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -561,6 +618,7 @@ const Dashboard = () => {
                         </button>
                     </div>
                 </header>
+                )}
 
                 {/* Page Body */}
                 <AnimatePresence mode="wait">
@@ -849,6 +907,598 @@ const Dashboard = () => {
                                 <span>Start {selectedTech} Evaluation ({selectedDifficulty})</span>
                             </button>
                         </div>
+                    </motion.main>
+                ) : activeSection === 'jobmatch' ? (
+                    <motion.main
+                        key="jobmatch"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.22, ease: 'easeOut' }}
+                        className={`${matchResult ? 'p-3 md:p-4 pb-3 space-y-3' : 'p-6 md:p-8 space-y-6'} max-w-[1440px] w-full mx-auto`}
+                    >
+                        {/* Header (shown on input screen only) */}
+                        {!matchResult && (
+                            <section className="rounded-2xl bg-gradient-to-r from-[#17162b] via-[#1b1834] to-[#12131c] border border-white/[0.08] p-6 md:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                                <div className="flex items-start gap-4">
+                                    <div className="w-12 h-12 rounded-2xl bg-[#7b6ef6] flex items-center justify-center text-white shadow-lg shadow-indigo-500/25 shrink-0">
+                                        <FileText className="w-6 h-6" />
+                                    </div>
+                                    <div>
+                                        <h1 className="text-2xl font-bold text-white mb-1">Job Match & ATS Optimizer</h1>
+                                        <p className="text-sm text-slate-400">
+                                            Compare your resume against any job description and optimize it step-by-step for maximum ATS score.
+                                        </p>
+                                    </div>
+                                </div>
+                            </section>
+                        )}
+
+                        {/* Input Form (shown before analysis or when editing) */}
+                        {!matchResult && (
+                        <form onSubmit={handleAnalyzeJobMatch} className="space-y-5">
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                {/* Job Description */}
+                                <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6 flex flex-col">
+                                    <label className="text-sm font-semibold text-white mb-1.5">Job Description</label>
+                                    <p className="text-xs text-slate-400 mb-3">Paste the target role requirements and responsibilities.</p>
+                                    <textarea
+                                        value={jobDesc}
+                                        onChange={(e) => setJobDesc(e.target.value)}
+                                        placeholder="Paste the full Job Description here..."
+                                        className="flex-1 min-h-[240px] w-full bg-[#181924] border border-white/[0.08] rounded-xl p-4 text-sm text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 resize-none"
+                                    />
+                                </div>
+
+                                {/* Candidate Resume */}
+                                <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6 flex flex-col">
+                                    <div className="flex items-center justify-between mb-1.5">
+                                        <label className="text-sm font-semibold text-white">Candidate Resume</label>
+                                        {interviews.find((i) => i.resumeText && i.resumeText !== 'Mock Upload') && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const latestWithResume = interviews.find(
+                                                        (i) => i.resumeText && i.resumeText !== 'Mock Upload'
+                                                    );
+                                                    if (latestWithResume) {
+                                                        setResumeFile(null);
+                                                        setResumeInputText(latestWithResume.resumeText);
+                                                    }
+                                                }}
+                                                className="text-xs font-medium text-indigo-400 hover:text-indigo-300 transition-colors"
+                                            >
+                                                Load from last interview
+                                            </button>
+                                        )}
+                                    </div>
+                                    <p className="text-xs text-slate-400 mb-3">Upload PDF/DOCX/TXT or paste your resume text below.</p>
+
+                                    <label className="mb-3 flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[#181924] border border-dashed border-white/15 hover:border-indigo-500/50 cursor-pointer transition-colors">
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                            <UploadCloud className="w-4 h-4 text-indigo-400 shrink-0" />
+                                            <span className="text-xs text-slate-300 truncate">
+                                                {resumeFile ? resumeFile.name : 'Upload resume file (.pdf, .docx, .txt)'}
+                                            </span>
+                                        </div>
+                                        {resumeFile && (
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.preventDefault();
+                                                    setResumeFile(null);
+                                                }}
+                                                className="text-xs text-slate-400 hover:text-white"
+                                            >
+                                                Clear
+                                            </button>
+                                        )}
+                                        <input
+                                            type="file"
+                                            accept=".pdf,.docx,.txt"
+                                            className="hidden"
+                                            onChange={(e) => setResumeFile(e.target.files?.[0] || null)}
+                                        />
+                                    </label>
+
+                                    <textarea
+                                        value={resumeInputText}
+                                        onChange={(e) => setResumeInputText(e.target.value)}
+                                        placeholder="...or paste your resume text here"
+                                        className="flex-1 min-h-[185px] w-full bg-[#181924] border border-white/[0.08] rounded-xl p-4 text-sm text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 resize-none"
+                                    />
+                                </div>
+                            </div>
+
+                            {matchError && (
+                                <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs flex items-center gap-2">
+                                    <AlertCircle className="w-4 h-4 shrink-0" />
+                                    <span>{matchError}</span>
+                                </div>
+                            )}
+
+                            <div className="flex justify-end">
+                                <button
+                                    type="submit"
+                                    disabled={matchLoading}
+                                    className="bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 disabled:opacity-60 text-white font-medium text-sm px-6 py-3 rounded-xl flex items-center gap-2 shadow-lg shadow-indigo-500/25 transition-all"
+                                >
+                                    {matchLoading ? (
+                                        <>
+                                            <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                            <span>Analyzing ATS Match...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Sparkles className="w-4 h-4" />
+                                            <span>Analyze Job Match & ATS Score</span>
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        </form>
+                        )}
+
+                        {/* Analysis Results */}
+                        {matchResult && (() => {
+                            const matchPct = matchResult.matchPercentage ?? matchResult.atsScore ?? 0;
+                            const fitVerdict =
+                                matchResult.fitVerdict ||
+                                (matchPct >= 80 ? 'Strong Match' : matchPct >= 65 ? 'Good Fit' : matchPct >= 45 ? 'Moderate Fit' : 'Needs Work');
+                            const fitColor =
+                                matchPct >= 80
+                                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                    : matchPct >= 65
+                                    ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                                    : matchPct >= 45
+                                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                                    : 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+
+                            const allChanges = matchResult.changes || [];
+                            const filterBySection = (keywords) =>
+                                allChanges.filter((c) =>
+                                    keywords.some((kw) => (c.section || '').toLowerCase().includes(kw))
+                                );
+
+                            const summaryChanges = filterBySection(['summary', 'objective', 'profile']);
+                            const skillsChanges = filterBySection(['skill', 'tech', 'competenc']);
+                            const experienceChanges = filterBySection(['experience', 'work', 'employment', 'internship']);
+                            const projectChanges = filterBySection(['project', 'education', 'certif']);
+
+                            const steps = [
+                                { id: 'overview', num: 1, label: 'Job Fit & Keywords', count: (matchResult.missingKeywords?.length || 0) },
+                                { id: 'summary', num: 2, label: 'Summary Alignment', count: summaryChanges.length },
+                                { id: 'skills', num: 3, label: 'Skills Matching', count: skillsChanges.length },
+                                { id: 'experience', num: 4, label: 'Experience Section', count: experienceChanges.length },
+                                { id: 'projects', num: 5, label: 'Project Alignment', count: projectChanges.length },
+                                {
+                                    id: 'words',
+                                    num: 6,
+                                    label: 'Word Upgrades & Tips',
+                                    count: (matchResult.wordReplacements?.length || 0) + (matchResult.formattingTips?.length || 0),
+                                },
+                            ];
+
+                            const activeStepIndex = steps.findIndex((s) => s.id === jobMatchStep);
+
+                            const renderChangeCards = (list, emptyMsg) =>
+                                list.length > 0 ? (
+                                    <div className="space-y-3">
+                                        {list.map((change, idx) => {
+                                            const badgeStyles = {
+                                                ADD: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+                                                MODIFY: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+                                                REMOVE: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+                                                REPLACE: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+                                            };
+                                            const actionKey = (change.action || 'MODIFY').toUpperCase();
+                                            return (
+                                                <div
+                                                    key={idx}
+                                                    className="bg-[#181924] border border-white/[0.06] rounded-xl p-4 space-y-2.5"
+                                                >
+                                                    <div className="flex items-center gap-2.5">
+                                                        <span
+                                                            className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                                                                badgeStyles[actionKey] || badgeStyles.MODIFY
+                                                            }`}
+                                                        >
+                                                            {actionKey}
+                                                        </span>
+                                                        <span className="text-xs font-medium text-slate-300">{change.section}</span>
+                                                    </div>
+
+                                                    {change.currentText && change.currentText !== 'Not present' && (
+                                                        <div className="text-xs text-rose-300/90 bg-rose-500/5 border border-rose-500/15 rounded-lg p-2.5">
+                                                            <span className="font-semibold text-rose-400">Current: </span>
+                                                            {change.currentText}
+                                                        </div>
+                                                    )}
+
+                                                    {change.suggestedText && (
+                                                        <div className="text-xs text-emerald-300/95 bg-emerald-500/5 border border-emerald-500/15 rounded-lg p-2.5">
+                                                            <span className="font-semibold text-emerald-400">Suggested: </span>
+                                                            {change.suggestedText}
+                                                        </div>
+                                                    )}
+
+                                                    <p className="text-xs text-slate-400">{change.reason}</p>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                ) : (
+                                    <div className="text-center py-8 text-xs text-slate-400 bg-[#181924] border border-white/[0.05] rounded-xl">
+                                        {emptyMsg}
+                                    </div>
+                                );
+
+                            return (
+                            <motion.div
+                                initial={{ opacity: 0, y: 12 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                className="space-y-3"
+                            >
+                                {/* 1. Compact One-Line Score & Fit Bar */}
+                                <section className="bg-[#12131c] border border-white/[0.08] rounded-2xl px-5 py-4 flex flex-wrap lg:flex-nowrap items-center justify-between gap-4">
+                                    <div className="flex flex-wrap items-center gap-5 shrink-0">
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="text-[11px] uppercase tracking-wider text-slate-400">Current ATS</span>
+                                            <span className="text-2xl font-bold text-indigo-400">{matchResult.atsScore}%</span>
+                                        </div>
+
+                                        <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-medium">
+                                            <ArrowRight className="w-4 h-4 text-slate-500" />
+                                            <span>+{Math.max(0, (matchResult.projectedScore || 0) - (matchResult.atsScore || 0))}%</span>
+                                        </div>
+
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="text-[11px] uppercase tracking-wider text-slate-400">Updated ATS</span>
+                                            <span className="text-2xl font-bold text-emerald-400">{matchResult.projectedScore}%</span>
+                                        </div>
+
+                                        <div className="h-6 w-px bg-white/10 hidden sm:block" />
+
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="text-[11px] uppercase tracking-wider text-slate-400">Match</span>
+                                            <span className="text-xl font-bold text-white">{matchPct}%</span>
+                                            <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${fitColor}`}>
+                                                {fitVerdict}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <p className="text-xs text-slate-400 truncate max-w-md hidden xl:block" title={matchResult.fitRecommendation || matchResult.matchSummary}>
+                                        {matchResult.fitRecommendation || matchResult.matchSummary}
+                                    </p>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setMatchResult(null)}
+                                        className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-xs font-medium px-3.5 py-2 rounded-xl transition-colors shrink-0 ml-auto"
+                                    >
+                                        Edit Inputs
+                                    </button>
+                                </section>
+
+                                {/* 2. Workspace: Collapsible Optimization Steps Bar (Left) + Active Step & Resume PDF (Right) */}
+                                <section className="flex flex-col lg:flex-row gap-4 items-stretch">
+                                    {/* Left Collapsible Optimization Steps Bar */}
+                                    <div
+                                        className={`bg-[#12131c] border border-white/[0.07] rounded-2xl py-4 flex flex-col justify-between transition-all duration-300 ease-out shrink-0 relative lg:h-[calc(100vh-116px)] ${
+                                            stepsBarExpanded ? 'w-full lg:w-60 px-3' : 'w-full lg:w-[68px] px-2 items-center'
+                                        }`}
+                                    >
+                                        <div className="w-full">
+                                            <div
+                                                className={`flex items-center mb-3 pb-2.5 border-b border-white/[0.06] ${
+                                                    stepsBarExpanded ? 'justify-between px-2' : 'justify-center'
+                                                }`}
+                                            >
+                                                {stepsBarExpanded && (
+                                                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                                        Optimization Steps
+                                                    </h3>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setStepsBarExpanded((v) => !v)}
+                                                    title={stepsBarExpanded ? 'Collapse steps' : 'Expand steps'}
+                                                    className="w-6 h-6 rounded-full bg-[#181924] border border-white/10 flex items-center justify-center text-slate-400 hover:text-white hover:border-white/25 transition-colors"
+                                                >
+                                                    {stepsBarExpanded ? (
+                                                        <ChevronLeft className="w-3.5 h-3.5" />
+                                                    ) : (
+                                                        <ChevronRight className="w-3.5 h-3.5" />
+                                                    )}
+                                                </button>
+                                            </div>
+
+                                            <div className={`flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible ${stepsBarExpanded ? '' : 'items-center'}`}>
+                                                {steps.map((step) => {
+                                                    const isActive = jobMatchStep === step.id;
+                                                    return (
+                                                        <motion.button
+                                                            key={step.id}
+                                                            type="button"
+                                                            onClick={() => setJobMatchStep(step.id)}
+                                                            title={step.label}
+                                                            whileHover={{ scale: 1.03 }}
+                                                            whileTap={{ scale: 0.96 }}
+                                                            className={`relative flex items-center gap-3 rounded-xl text-left transition-colors shrink-0 ${
+                                                                stepsBarExpanded
+                                                                    ? 'w-auto lg:w-full justify-between px-3 py-2.5'
+                                                                    : 'w-10 h-10 justify-center'
+                                                            } ${
+                                                                isActive
+                                                                    ? 'text-white'
+                                                                    : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
+                                                            }`}
+                                                        >
+                                                            {isActive && (
+                                                                <motion.span
+                                                                    layoutId="jobMatchStepActiveBg"
+                                                                    transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                                                                    className="absolute inset-0 rounded-xl bg-indigo-500/15 border border-indigo-500/35"
+                                                                />
+                                                            )}
+                                                            <div className="flex items-center gap-2.5 min-w-0 relative z-10">
+                                                                <span
+                                                                    className={`w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
+                                                                        isActive
+                                                                            ? 'bg-indigo-500 text-white'
+                                                                            : 'bg-white/[0.07] text-slate-400'
+                                                                    }`}
+                                                                >
+                                                                    {step.num}
+                                                                </span>
+                                                                {stepsBarExpanded && (
+                                                                    <span className="text-xs font-medium truncate">{step.label}</span>
+                                                                )}
+                                                            </div>
+                                                            {stepsBarExpanded && (
+                                                                <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.06] text-slate-300 shrink-0 relative z-10">
+                                                                    {step.count}
+                                                                </span>
+                                                            )}
+                                                        </motion.button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+
+                                        {/* Step Navigation inside Optimization Steps Bar */}
+                                        <div className={`pt-3 mt-3 border-t border-white/[0.06] w-full flex ${stepsBarExpanded ? 'items-center gap-2' : 'flex-col items-center gap-1.5'}`}>
+                                            <button
+                                                type="button"
+                                                disabled={activeStepIndex === 0}
+                                                onClick={() => setJobMatchStep(steps[activeStepIndex - 1].id)}
+                                                title="Previous Step"
+                                                className={`${
+                                                    stepsBarExpanded ? 'flex-1 px-2.5 py-2' : 'w-10 h-9 flex items-center justify-center'
+                                                } rounded-xl text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-35 text-slate-200 transition-colors`}
+                                            >
+                                                {stepsBarExpanded ? 'Prev' : '↑'}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={activeStepIndex === steps.length - 1}
+                                                onClick={() => setJobMatchStep(steps[activeStepIndex + 1].id)}
+                                                title="Next Step"
+                                                className={`${
+                                                    stepsBarExpanded ? 'flex-[2] px-3 py-2' : 'w-10 h-9 flex items-center justify-center'
+                                                } rounded-xl text-xs font-medium bg-[#7b6ef6] hover:bg-[#6d5ff0] disabled:opacity-35 text-white transition-colors`}
+                                            >
+                                                {stepsBarExpanded ? 'Next Step' : '↓'}
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Right Content: Active Step Suggestions + Resume PDF (Top) & Job Description (Bottom) */}
+                                    <div className="flex-1 min-w-0 space-y-4">
+                                        {/* Top Row: Active Step Suggestions (Left) & Resume PDF Format (Right) */}
+                                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+                                            {/* Active Step Suggestions Panel */}
+                                            <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-5 flex flex-col lg:h-[calc(100vh-116px)] overflow-hidden">
+                                        <AnimatePresence mode="wait">
+                                            <motion.div
+                                                key={jobMatchStep}
+                                                initial={{ opacity: 0, x: 8 }}
+                                                animate={{ opacity: 1, x: 0 }}
+                                                exit={{ opacity: 0, x: -8 }}
+                                                transition={{ duration: 0.18 }}
+                                                className="space-y-4 flex-1 overflow-y-auto pr-1"
+                                            >
+                                                <div className="flex items-center justify-between pb-3 border-b border-white/[0.06]">
+                                                    <h3 className="text-base font-semibold text-white">
+                                                        Step {activeStepIndex + 1}: {steps[activeStepIndex]?.label}
+                                                    </h3>
+                                                    <span className="text-xs text-slate-400">
+                                                        {activeStepIndex + 1} of {steps.length}
+                                                    </span>
+                                                </div>
+
+                                                {jobMatchStep === 'overview' && (
+                                                    <div className="space-y-5">
+                                                        <p className="text-sm text-slate-300 leading-relaxed bg-[#181924] border border-white/[0.05] rounded-xl p-4">
+                                                            {matchResult.matchSummary}
+                                                        </p>
+                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                            <div className="bg-[#181924] border border-white/[0.05] rounded-xl p-4">
+                                                                <h4 className="text-xs font-semibold text-emerald-400 mb-3 flex items-center gap-1.5">
+                                                                    <CheckCircle2 className="w-4 h-4" />
+                                                                    Matched Keywords ({matchResult.matchedKeywords?.length || 0})
+                                                                </h4>
+                                                                <div className="flex flex-wrap gap-1.5">
+                                                                    {matchResult.matchedKeywords?.map((kw, idx) => (
+                                                                        <span
+                                                                            key={idx}
+                                                                            className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25"
+                                                                        >
+                                                                            {kw}
+                                                                        </span>
+                                                                    ))}
+                                                                </div>
+                                                            </div>
+                                                            <div className="bg-[#181924] border border-white/[0.05] rounded-xl p-4">
+                                                                <h4 className="text-xs font-semibold text-rose-400 mb-3 flex items-center gap-1.5">
+                                                                    <AlertCircle className="w-4 h-4" />
+                                                                    Missing Keywords ({matchResult.missingKeywords?.length || 0})
+                                                                </h4>
+                                                                <div className="flex flex-wrap gap-1.5">
+                                                                    {matchResult.missingKeywords?.map((kw, idx) => (
+                                                                        <span
+                                                                            key={idx}
+                                                                            className="text-[11px] px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/25"
+                                                                        >
+                                                                            + {kw}
+                                                                        </span>
+                                                                    ))}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                )}
+
+                                                {jobMatchStep === 'summary' &&
+                                                    renderChangeCards(
+                                                        summaryChanges,
+                                                        'Your professional summary is already well-aligned with this job description.'
+                                                    )}
+
+                                                {jobMatchStep === 'skills' && (
+                                                    <div className="space-y-4">
+                                                        {matchResult.missingKeywords?.length > 0 && (
+                                                            <div className="bg-[#181924] border border-white/[0.05] rounded-xl p-4">
+                                                                <h4 className="text-xs font-semibold text-rose-400 mb-2.5">
+                                                                    Recommended Skills to Add
+                                                                </h4>
+                                                                <div className="flex flex-wrap gap-1.5">
+                                                                    {matchResult.missingKeywords.map((kw, idx) => (
+                                                                        <span
+                                                                            key={idx}
+                                                                            className="text-[11px] px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/25"
+                                                                        >
+                                                                            + {kw}
+                                                                        </span>
+                                                                    ))}
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                        {renderChangeCards(
+                                                            skillsChanges,
+                                                            'No extra structural changes needed in your Skills section beyond adding any missing keywords above.'
+                                                        )}
+                                                    </div>
+                                                )}
+
+                                                {jobMatchStep === 'experience' &&
+                                                    renderChangeCards(
+                                                        experienceChanges,
+                                                        'No specific changes suggested for the Experience section.'
+                                                    )}
+
+                                                {jobMatchStep === 'projects' &&
+                                                    renderChangeCards(
+                                                        projectChanges,
+                                                        'No specific changes suggested for Projects or Education.'
+                                                    )}
+
+                                                {jobMatchStep === 'words' && (
+                                                    <div className="space-y-5">
+                                                        <div>
+                                                            <h4 className="text-xs font-semibold text-slate-300 mb-3">
+                                                                Word & Phrase Replacements
+                                                            </h4>
+                                                            {matchResult.wordReplacements?.length > 0 ? (
+                                                                <div className="space-y-2.5">
+                                                                    {matchResult.wordReplacements.map((wr, idx) => (
+                                                                        <div
+                                                                            key={idx}
+                                                                            className="bg-[#181924] border border-white/[0.05] rounded-xl p-3.5 text-xs space-y-1.5"
+                                                                        >
+                                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                                <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 line-through">
+                                                                                    {wr.from}
+                                                                                </span>
+                                                                                <ArrowRight className="w-3.5 h-3.5 text-slate-500" />
+                                                                                <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-medium">
+                                                                                    {wr.to}
+                                                                                </span>
+                                                                            </div>
+                                                                            <p className="text-slate-400">{wr.reason}</p>
+                                                                        </div>
+                                                                    ))}
+                                                                </div>
+                                                            ) : (
+                                                                <div className="text-xs text-slate-400 bg-[#181924] rounded-xl p-4">
+                                                                    No word replacements needed.
+                                                                </div>
+                                                            )}
+                                                        </div>
+
+                                                        <div>
+                                                            <h4 className="text-xs font-semibold text-slate-300 mb-3">
+                                                                ATS Formatting Tips
+                                                            </h4>
+                                                            <ul className="space-y-2 text-xs text-slate-300">
+                                                                {matchResult.formattingTips?.map((tip, idx) => (
+                                                                    <li
+                                                                        key={idx}
+                                                                        className="flex items-start gap-2.5 bg-[#181924] border border-white/[0.05] rounded-xl p-3"
+                                                                    >
+                                                                        <Sparkles className="w-3.5 h-3.5 text-indigo-400 shrink-0 mt-0.5" />
+                                                                        <span>{tip}</span>
+                                                                    </li>
+                                                                ))}
+                                                            </ul>
+                                                        </div>
+                                                    </div>
+                                                )}
+
+                                            </motion.div>
+                                        </AnimatePresence>
+                                            </div>
+
+                                            {/* Resume in PDF Format */}
+                                            <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-4 flex flex-col lg:h-[calc(100vh-116px)]">
+                                                <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-white/[0.06] shrink-0">
+                                                    <h3 className="text-sm font-semibold text-white">Candidate Resume (PDF View)</h3>
+                                                    <span className="text-[11px] text-indigo-300 bg-indigo-500/15 border border-indigo-500/25 px-2.5 py-0.5 rounded-full truncate max-w-[200px]">
+                                                        {resumeFile?.name || 'Formatted Document'}
+                                                    </span>
+                                                </div>
+                                                {resumePdfUrl ? (
+                                                    <iframe
+                                                        src={`${resumePdfUrl}#view=FitH`}
+                                                        title="Candidate Resume PDF"
+                                                        className="w-full flex-1 min-h-[420px] rounded-xl border border-white/10 bg-white"
+                                                    />
+                                                ) : (
+                                                    <div className="flex-1 min-h-[420px] overflow-y-auto rounded-xl bg-slate-100 text-slate-900 p-6 md:p-8 shadow-inner font-sans">
+                                                        <div className="max-w-xl mx-auto whitespace-pre-wrap text-[12px] leading-relaxed">
+                                                            {resumeInputText}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* Bottom Row: Job Description */}
+                                        <div className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-5 flex flex-col">
+                                            <div className="flex items-center justify-between mb-3 pb-3 border-b border-white/[0.06]">
+                                                <h3 className="text-sm font-semibold text-white">Job Description</h3>
+                                                <span className="text-[11px] text-slate-400">Target Role</span>
+                                            </div>
+                                            <div className="bg-[#181924] border border-white/[0.05] rounded-xl p-4 max-h-[300px] overflow-y-auto text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">
+                                                {jobDesc}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </section>
+                            </motion.div>
+                            );
+                        })()}
                     </motion.main>
                 ) : (
                 <motion.main
