@@ -1,16 +1,16 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 function getGdModel() {
-    const apiKey = process.env.GEMINI_GD_API_KEY || process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-        throw new Error('GEMINI_GD_API_KEY is not configured on the server.');
-    }
-    const genAI = new GoogleGenerativeAI(apiKey);
-    return genAI.getGenerativeModel({ model: 'gemini-3.5-flash-lite' });
+  const apiKey = process.env.GEMINI_GD_API_KEY || process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_GD_API_KEY is not configured on the server.');
+  }
+  const genAI = new GoogleGenerativeAI(apiKey);
+  return genAI.getGenerativeModel({ model: 'gemini-3.5-flash-lite' });
 }
 
 async function generateWithFallback(prompt) {
-    return await getGdModel().generateContent(prompt);
+  return await getGdModel().generateContent(prompt);
 }
 
 /**
@@ -19,8 +19,8 @@ async function generateWithFallback(prompt) {
  */
 async function runGroupDiscussion({ topic, userName = 'Candidate', userMessage = '', history = [], action = 'turn' }) {
 
-    if (action === 'start') {
-        const prompt = `
+  if (action === 'start') {
+    const prompt = `
 You are simulating a professional Campus/Corporate Group Discussion (GD) on the topic: "${topic}".
 There are 3 AI participants:
 - Aarav: Analytical, data-driven, structured thinker.
@@ -40,17 +40,23 @@ Return ONLY valid JSON:
   ]
 }
 `;
-        const result = await generateWithFallback(prompt);
-        const text = result.response.text().replace(/```json|```/g, '').trim();
-        return JSON.parse(text);
-    }
+    const result = await generateWithFallback(prompt);
+    const text = result.response.text().replace(/```json|```/g, '').trim();
+    return JSON.parse(text);
+  }
 
-    if (action === 'turn') {
-        const transcript = [...history, { speaker: userName, content: userMessage }]
-            .map((m) => `${m.speaker}: ${m.content}`)
-            .join('\n');
+  if (action === 'turn') {
+    const transcript = [...history, { speaker: userName, content: userMessage }]
+      .map((m) => `${m.speaker}: ${m.content}`)
+      .join('\n');
 
-        const prompt = `
+    const lastSpeaker = history[history.length - 1]?.speaker;
+    const candidates = ['Aarav', 'Maya', 'Kabir'].filter((name) => name !== lastSpeaker);
+    const firstSpeaker = candidates[0] || 'Aarav';
+    const secondSpeaker = candidates[1] || 'Maya';
+    const roleMap = { Aarav: 'Analytical', Maya: 'Pragmatic', Kabir: 'Visionary' };
+
+    const prompt = `
 You are simulating a realistic Group Discussion on: "${topic}".
 Participants:
 - Aarav (Analytical, data-driven)
@@ -61,13 +67,18 @@ Participants:
 Transcript so far:
 ${transcript}
 
-${userName} just spoke. Have 2 of the AI participants (choose naturally from Aarav, Maya, Kabir) respond directly to ${userName}'s point—either building on it, asking a quick counter-question, or offering a contrasting perspective. Keep each response concise (2 sentences max) and conversational like a real GD.
+${userName} JUST SPOKE: "${userMessage}"
+
+Rules:
+1. ${firstSpeaker} MUST respond directly to ${userName} by name and specifically address what ${userName} just said ("${userMessage}").
+2. ${secondSpeaker} should then react to ${userName}'s or ${firstSpeaker}'s point (agreeing, building on it, or politely countering).
+3. Keep each response concise (1-2 sentences) and conversational like real human speech.
 
 Return ONLY valid JSON:
 {
   "messages": [
-    { "speaker": "Aarav" | "Maya" | "Kabir", "role": "Analytical" | "Pragmatic" | "Visionary", "content": "..." },
-    { "speaker": "Aarav" | "Maya" | "Kabir", "role": "Analytical" | "Pragmatic" | "Visionary", "content": "..." }
+    { "speaker": "${firstSpeaker}", "role": "${roleMap[firstSpeaker]}", "content": "..." },
+    { "speaker": "${secondSpeaker}", "role": "${roleMap[secondSpeaker]}", "content": "..." }
   ]
 }
 `;
@@ -76,9 +87,43 @@ Return ONLY valid JSON:
         return JSON.parse(text);
     }
 
-    if (action === 'end') {
-        const transcript = history.map((m) => `${m.speaker}: ${m.content}`).join('\n');
+    if (action === 'continue') {
+        const lastMsg = history[history.length - 1];
+        const lastSpeaker = lastMsg?.speaker || 'the previous speaker';
+        const lastContent = lastMsg?.content || '';
+        const candidates = ['Aarav', 'Maya', 'Kabir'].filter((name) => name !== lastSpeaker);
+        const nextSpeaker = candidates[Math.floor(Math.random() * candidates.length)] || 'Aarav';
+        const roleMap = { Aarav: 'Analytical', Maya: 'Pragmatic', Kabir: 'Visionary' };
+        const transcript = history
+            .slice(-8)
+            .map((m) => `${m.speaker}: ${m.content}`)
+            .join('\n');
+
         const prompt = `
+You are simulating an ongoing, lively Group Discussion on: "${topic}".
+Recent transcript:
+${transcript}
+
+The person who just spoke was ${lastSpeaker}: "${lastContent}"
+
+Now have ${nextSpeaker} (${roleMap[nextSpeaker]}) speak next with ONE concise, conversational point (1-2 sentences max).
+IMPORTANT: ${nextSpeaker} should directly reference or respond to ${lastSpeaker} (by name when natural) and what ${lastSpeaker} just said (or occasionally pivot to a fresh related angle while still acknowledging ${lastSpeaker}'s point).
+
+Return ONLY valid JSON:
+{
+  "messages": [
+    { "speaker": "${nextSpeaker}", "role": "${roleMap[nextSpeaker]}", "content": "..." }
+  ]
+}
+`;
+    const result = await generateWithFallback(prompt);
+    const text = result.response.text().replace(/```json|```/g, '').trim();
+    return JSON.parse(text);
+  }
+
+  if (action === 'end') {
+    const transcript = history.map((m) => `${m.speaker}: ${m.content}`).join('\n');
+    const prompt = `
 Evaluate the human candidate "${userName}" in this Group Discussion on "${topic}".
 
 Full Transcript:
@@ -102,12 +147,12 @@ Return ONLY valid JSON:
   }
 }
 `;
-        const result = await generateWithFallback(prompt);
-        const text = result.response.text().replace(/```json|```/g, '').trim();
-        return JSON.parse(text);
-    }
+    const result = await generateWithFallback(prompt);
+    const text = result.response.text().replace(/```json|```/g, '').trim();
+    return JSON.parse(text);
+  }
 
-    throw new Error('Invalid GD action');
+  throw new Error('Invalid GD action');
 }
 
 module.exports = { runGroupDiscussion };

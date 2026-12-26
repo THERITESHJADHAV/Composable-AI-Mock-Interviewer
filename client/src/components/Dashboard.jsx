@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -217,8 +217,48 @@ const Dashboard = () => {
     const [gdEvaluation, setGdEvaluation] = useState(null);
     const [gdSpeakingSpeaker, setGdSpeakingSpeaker] = useState(null);
     const [gdMuted, setGdMuted] = useState(false);
+    const [gdPaused, setGdPaused] = useState(false);
     const [gdShowTranscript, setGdShowTranscript] = useState(false);
-    const { listen, isListening, transcript, setTranscript } = useSpeech();
+    const gdContinueTimerRef = useRef(null);
+    const gdWatchdogTimerRef = useRef(null);
+    const gdUtteranceRef = useRef(null);
+    const gdLiveRef = useRef(false);
+    const gdHistoryRef = useRef([]);
+    const gdTopicRef = useRef('');
+    const gdPausedRef = useRef(false);
+    const gdListeningRef = useRef(false);
+    const gdMutedRef = useRef(false);
+    const gdTranscriptRef = useRef('');
+    const wasListeningRef = useRef(false);
+    const { listen, stopListening, isListening, transcript, setTranscript } = useSpeech();
+
+    useEffect(() => {
+        gdMutedRef.current = gdMuted;
+    }, [gdMuted]);
+
+    useEffect(() => {
+        gdTranscriptRef.current = transcript;
+    }, [transcript]);
+
+    useEffect(() => {
+        gdLiveRef.current = activeSection === 'gd' && gdStage === 'live';
+    }, [activeSection, gdStage]);
+
+    useEffect(() => {
+        gdHistoryRef.current = gdMessages;
+    }, [gdMessages]);
+
+    useEffect(() => {
+        gdTopicRef.current = gdTopic;
+    }, [gdTopic]);
+
+    useEffect(() => {
+        gdPausedRef.current = gdPaused;
+    }, [gdPaused]);
+
+    useEffect(() => {
+        gdListeningRef.current = isListening;
+    }, [isListening]);
 
     useEffect(() => {
         if (resumeFile && (resumeFile.type === 'application/pdf' || resumeFile.name?.toLowerCase().endsWith('.pdf'))) {
@@ -292,15 +332,62 @@ const Dashboard = () => {
         navigate('/login');
     };
 
+    const clearGdTimer = () => {
+        if (gdContinueTimerRef.current) {
+            clearTimeout(gdContinueTimerRef.current);
+            gdContinueTimerRef.current = null;
+        }
+        if (gdWatchdogTimerRef.current) {
+            clearTimeout(gdWatchdogTimerRef.current);
+            gdWatchdogTimerRef.current = null;
+        }
+    };
+
     const stopGdVoice = () => {
+        clearGdTimer();
+        gdUtteranceRef.current = null;
         if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
             window.speechSynthesis.cancel();
         }
         setGdSpeakingSpeaker(null);
     };
 
+    const scheduleNextAiPoint = () => {
+        clearGdTimer();
+        if (!gdLiveRef.current || gdPausedRef.current || gdListeningRef.current) return;
+        gdContinueTimerRef.current = setTimeout(async () => {
+            if (!gdLiveRef.current || gdPausedRef.current || gdListeningRef.current) return;
+            try {
+                const data = await callGdApi({
+                    action: 'continue',
+                    topic: gdTopicRef.current,
+                    userName: user?.name?.split(' ')[0] || 'Candidate',
+                    history: gdHistoryRef.current,
+                });
+                if (!gdLiveRef.current || gdPausedRef.current || gdListeningRef.current) return;
+                const aiMsgs = data.messages || [];
+                if (aiMsgs.length > 0) {
+                    const nextHist = [...gdHistoryRef.current, ...aiMsgs];
+                    gdHistoryRef.current = nextHist;
+                    setGdMessages(nextHist);
+                    speakGdMessages(aiMsgs);
+                } else {
+                    scheduleNextAiPoint();
+                }
+            } catch (err) {
+                console.error('GD auto-continue error:', err.message);
+                setTimeout(() => scheduleNextAiPoint(), 2500);
+            }
+        }, 1200);
+    };
+
     const speakGdMessages = (msgs = []) => {
-        if (gdMuted || !msgs.length || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        if (!msgs.length) {
+            scheduleNextAiPoint();
+            return;
+        }
+        if (gdMutedRef.current || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+            scheduleNextAiPoint();
             return;
         }
         window.speechSynthesis.cancel();
@@ -308,17 +395,41 @@ const Dashboard = () => {
         let idx = 0;
 
         const speakNext = () => {
+            if (gdWatchdogTimerRef.current) {
+                clearTimeout(gdWatchdogTimerRef.current);
+                gdWatchdogTimerRef.current = null;
+            }
+            if (!gdLiveRef.current || gdPausedRef.current || gdListeningRef.current) {
+                setGdSpeakingSpeaker(null);
+                gdUtteranceRef.current = null;
+                return;
+            }
             if (idx >= msgs.length) {
                 setGdSpeakingSpeaker(null);
+                gdUtteranceRef.current = null;
+                scheduleNextAiPoint();
                 return;
             }
             const msg = msgs[idx++];
             setGdSpeakingSpeaker(msg.speaker);
             const utterance = new SpeechSynthesisUtterance(msg.content);
+            gdUtteranceRef.current = utterance;
             utterance.rate = 1.05;
             utterance.pitch = pitchMap[msg.speaker] || 1.0;
-            utterance.onend = speakNext;
-            utterance.onerror = () => setGdSpeakingSpeaker(null);
+
+            let advanced = false;
+            const advance = () => {
+                if (advanced) return;
+                advanced = true;
+                speakNext();
+            };
+
+            utterance.onend = advance;
+            utterance.onerror = advance;
+            // Safety watchdog in case Chrome stalls speechSynthesis.onend
+            const estMs = Math.max(4000, msg.content.length * 85 + 2500);
+            gdWatchdogTimerRef.current = setTimeout(advance, estMs);
+
             window.speechSynthesis.speak(utterance);
         };
 
@@ -339,7 +450,8 @@ const Dashboard = () => {
         stopGdVoice();
         const candidateName = user?.name?.split(' ')[0] || 'You';
         const userMsg = { speaker: candidateName, role: 'You', content: text, isUser: true };
-        const updatedHistory = [...gdMessages, userMsg];
+        const updatedHistory = [...gdHistoryRef.current, userMsg];
+        gdHistoryRef.current = updatedHistory;
         setGdMessages(updatedHistory);
         setGdInput('');
         setGdLoading(true);
@@ -350,10 +462,12 @@ const Dashboard = () => {
                 topic: gdTopic,
                 userName: candidateName,
                 userMessage: text,
-                history: gdMessages,
+                history: updatedHistory.slice(0, -1),
             });
             const aiMsgs = data.messages || [];
-            setGdMessages([...updatedHistory, ...aiMsgs]);
+            const fullHist = [...updatedHistory, ...aiMsgs];
+            gdHistoryRef.current = fullHist;
+            setGdMessages(fullHist);
             speakGdMessages(aiMsgs);
         } catch (err) {
             setGdError(err.response?.data?.error || 'Failed to get AI participant response.');
@@ -363,12 +477,21 @@ const Dashboard = () => {
     };
 
     useEffect(() => {
-        if (transcript && activeSection === 'gd' && gdStage === 'live') {
-            const spoken = transcript;
-            setTranscript('');
-            submitGdVoiceTurn(spoken);
+        if (activeSection === 'gd' && gdStage === 'live') {
+            if (wasListeningRef.current && !isListening) {
+                gdListeningRef.current = false;
+                const spoken = (gdTranscriptRef.current || '').trim();
+                setTranscript('');
+                gdTranscriptRef.current = '';
+                if (spoken) {
+                    submitGdVoiceTurn(spoken);
+                } else {
+                    scheduleNextAiPoint();
+                }
+            }
         }
-    }, [transcript]);
+        wasListeningRef.current = isListening;
+    }, [isListening, activeSection, gdStage]);
 
     useEffect(() => {
         return () => stopGdVoice();
@@ -378,6 +501,9 @@ const Dashboard = () => {
         e.preventDefault();
         if (!gdTopic.trim()) return;
         stopGdVoice();
+        setGdPaused(false);
+        gdPausedRef.current = false;
+        gdLiveRef.current = true;
         setGdLoading(true);
         setGdError('');
         setGdEvaluation(null);
@@ -388,8 +514,10 @@ const Dashboard = () => {
                 userName: user?.name || 'Candidate',
             });
             const aiMsgs = data.messages || [];
+            gdHistoryRef.current = aiMsgs;
             setGdMessages(aiMsgs);
             setGdStage('live');
+            gdLiveRef.current = true;
             speakGdMessages(aiMsgs);
         } catch (err) {
             setGdError(err.response?.data?.error || 'Failed to start Group Discussion.');
@@ -405,6 +533,9 @@ const Dashboard = () => {
 
     const handleEndGd = async () => {
         stopGdVoice();
+        setGdPaused(false);
+        gdPausedRef.current = false;
+        gdLiveRef.current = true;
         setGdLoading(true);
         setGdError('');
         try {
@@ -1810,6 +1941,22 @@ const Dashboard = () => {
                                         <button
                                             type="button"
                                             onClick={() => {
+                                                const next = !gdPaused;
+                                                setGdPaused(next);
+                                                gdPausedRef.current = next;
+                                                if (next) {
+                                                    stopGdVoice();
+                                                } else {
+                                                    scheduleNextAiPoint();
+                                                }
+                                            }}
+                                            className="bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-xs font-medium px-3 py-2 rounded-xl transition-colors"
+                                        >
+                                            {gdPaused ? 'Resume GD' : 'Pause GD'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
                                                 if (!gdMuted) stopGdVoice();
                                                 setGdMuted((v) => !v);
                                             }}
@@ -1894,7 +2041,16 @@ const Dashboard = () => {
                                         </div>
                                     ) : (
                                         <div className="text-center py-2">
-                                            {gdLoading ? (
+                                            {isListening ? (
+                                                <>
+                                                    <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">
+                                                        You (Speaking...)
+                                                    </span>
+                                                    <p className="text-sm text-slate-200 mt-1 max-w-2xl mx-auto leading-relaxed">
+                                                        {transcript ? `"${transcript}"` : 'Listening... speak your point, then tap mic to send'}
+                                                    </p>
+                                                </>
+                                            ) : gdLoading ? (
                                                 <p className="text-xs text-slate-400 italic">AI participants are thinking of their response...</p>
                                             ) : gdMessages.length > 0 ? (
                                                 <>
@@ -1916,22 +2072,33 @@ const Dashboard = () => {
                                         type="button"
                                         disabled={gdLoading}
                                         onClick={() => {
-                                            stopGdVoice();
-                                            listen();
+                                            if (isListening) {
+                                                stopListening();
+                                            } else {
+                                                stopGdVoice();
+                                                setTranscript('');
+                                                gdTranscriptRef.current = '';
+                                                gdListeningRef.current = true;
+                                                listen({ continuous: true });
+                                            }
                                         }}
                                         className={`w-16 h-16 rounded-full flex items-center justify-center text-white shadow-xl transition-all ${
                                             isListening
                                                 ? 'bg-rose-500 animate-pulse shadow-rose-500/40 scale-105'
                                                 : 'bg-gradient-to-r from-indigo-500 to-purple-500 hover:scale-105 shadow-indigo-500/30'
                                         } disabled:opacity-50`}
-                                        title="Click and speak your point"
+                                        title={isListening ? 'Tap to finish speaking and send' : 'Tap to speak your point'}
                                     >
                                         {isListening ? <MicOff className="w-7 h-7" /> : <Mic className="w-7 h-7" />}
                                     </button>
                                     <span className="text-xs text-slate-400">
                                         {isListening
-                                            ? 'Listening to your voice... speak clearly'
-                                            : 'Tap the microphone to speak your point in the discussion'}
+                                            ? 'Listening... tap mic when done speaking'
+                                            : gdSpeakingSpeaker
+                                            ? `${gdSpeakingSpeaker} is speaking — tap mic anytime to interrupt and share your point`
+                                            : gdPaused
+                                            ? 'Discussion paused — tap Resume GD or tap mic to speak'
+                                            : 'Tap the microphone anytime to jump into the discussion'}
                                     </span>
                                 </div>
                             </div>
