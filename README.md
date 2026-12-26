@@ -37,11 +37,6 @@ The **AI Mock Interviewer** is a full-stack web application designed to simulate
 - **Adaptive Learning**: AI adjusts difficulty and focus areas based on your performance
 - **Resume Analysis**: Upload your resume for context-aware questions
 
-### Live Demo
-
-🌐 **Frontend**: [https://composable-ai-mock-interview-ritzii.netlify.app/](https://composable-ai-mock-interview-ritzii.netlify.app/)  
-🔗 **Backend API**: [https://composable-ai-mock-interviewer.onrender.com](https://composable-ai-mock-interviewer.onrender.com)
-
 ---
 [Watch Project Demo Video](docs/composable-ai-mock-interview%20demonstrative%20video%20view.mp4)
 ---
@@ -341,41 +336,6 @@ npm run dev:client
 # Build frontend for production
 cd client && npm run build
 ```
-
----
-
-## 🌐 Deployment
-
-The application is deployed using modern cloud platforms for optimal performance and scalability.
-
-### Deployed URLs
-
-- **Frontend**: https://exquisite-pixie-089d77.netlify.app/
-- **Backend**: https://composable-ai-mock-interviewer.onrender.com
-- **Database**: MongoDB Atlas (Cloud)
-
-### Deployment Guide
-
-For detailed deployment instructions, see [DEPLOYMENT.md](./DEPLOYMENT.md)
-
-#### Quick Deployment Steps
-
-**Backend (Render)**:
-1. Push code to GitHub
-2. Connect Render to your repository
-3. Set environment variables (MONGODB_URI, GEMINI_API_KEY, JWT_SECRET)
-4. Deploy
-
-**Frontend (Netlify)**:
-1. Build the project: `cd client && npm run build`
-2. Drag and drop `client/dist` folder to Netlify
-3. Or connect GitHub for auto-deploy
-
-**Database (MongoDB Atlas)**:
-1. Create free cluster
-2. Setup database user
-3. Whitelist all IPs (0.0.0.0/0)
-4. Get connection string
 
 ---
 

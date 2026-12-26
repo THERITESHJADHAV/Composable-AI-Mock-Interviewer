@@ -1,18 +1,100 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, Line, CartesianGrid } from 'recharts';
-import { Award, TrendingUp, Clock, AlertCircle, ArrowRight, BookOpen } from 'lucide-react';
+import {
+    LayoutGrid,
+    Code2,
+    Users,
+    Briefcase,
+    Layers,
+    FileText,
+    TrendingUp,
+    Settings,
+    ChevronRight,
+    ChevronLeft,
+    Search,
+    Bell,
+    Sparkles,
+    Zap,
+    Play,
+    Target,
+    Clock,
+    ArrowUpRight,
+    Star,
+    Calendar,
+    Brain,
+    LogOut,
+    X
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import InterviewReport from './InterviewReport';
 import { API_URL } from '../config';
+
+const formatRelativeTime = (dateStr) => {
+    if (!dateStr) return 'Recently';
+    const diffMs = Date.now() - new Date(dateStr).getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    if (diffMins < 1) return 'Just now';
+    if (diffMins < 60) return `${diffMins} min ago`;
+    const diffHours = Math.floor(diffMins / 60);
+    if (diffHours < 24) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays === 1) return 'Yesterday';
+    if (diffDays < 7) return `${diffDays} days ago`;
+    return new Date(dateStr).toLocaleDateString();
+};
+
+const INTERVIEW_TYPES = [
+    {
+        id: 'technical',
+        title: 'Technical Interview',
+        duration: '30-45 min',
+        description: 'DSA, System Design, and coding fundamentals',
+        tags: ['Data Structures', 'Algorithms', 'System Design', '+2 more'],
+        icon: Code2,
+        iconBg: 'bg-indigo-500/90',
+    },
+    {
+        id: 'behavioral',
+        title: 'HR & Behavioral',
+        duration: '20-30 min',
+        description: 'Communication, situational awareness, and soft skills',
+        tags: ['Leadership', 'Teamwork', 'Conflict Resolution', '+2 more'],
+        icon: Users,
+        iconBg: 'bg-rose-500/90',
+    },
+    {
+        id: 'project',
+        title: 'Project Viva',
+        duration: '25-40 min',
+        description: 'Deep dive into your projects and practical experience',
+        tags: ['Architecture', 'Decisions', 'Challenges', '+2 more'],
+        icon: Briefcase,
+        iconBg: 'bg-purple-500/90',
+    },
+];
 
 const Dashboard = () => {
     const [stats, setStats] = useState(null);
     const [interviews, setInterviews] = useState([]);
     const [loading, setLoading] = useState(true);
     const [selectedInterview, setSelectedInterview] = useState(null);
+    const [sidebarExpanded, setSidebarExpanded] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [showAllActivity, setShowAllActivity] = useState(false);
+    const [showNotifications, setShowNotifications] = useState(false);
+    const [showUserMenu, setShowUserMenu] = useState(false);
     const navigate = useNavigate();
+
+    const user = useMemo(() => {
+        try {
+            return JSON.parse(localStorage.getItem('user')) || {};
+        } catch {
+            return {};
+        }
+    }, []);
+
+    const userInitial = (user?.name?.[0] || user?.email?.[0] || 'U').toUpperCase();
 
     useEffect(() => {
         const fetchData = async () => {
@@ -24,14 +106,19 @@ const Dashboard = () => {
                 }
 
                 const config = { headers: { Authorization: `Bearer ${token}` } };
-
-                const statsRes = await axios.get(`${API_URL}/api/dashboard/stats`, config);
-                const interviewsRes = await axios.get(`${API_URL}/api/dashboard/interviews`, config);
+                const [statsRes, interviewsRes] = await Promise.all([
+                    axios.get(`${API_URL}/api/dashboard/stats`, config),
+                    axios.get(`${API_URL}/api/dashboard/interviews`, config),
+                ]);
 
                 setStats(statsRes.data);
                 setInterviews(interviewsRes.data);
             } catch (error) {
-                console.error("Dashboard Error:", error);
+                console.error('Dashboard Error:', error);
+                if (error.response?.status === 401 || error.response?.status === 403) {
+                    localStorage.removeItem('token');
+                    navigate('/login');
+                }
             } finally {
                 setLoading(false);
             }
@@ -41,11 +128,10 @@ const Dashboard = () => {
     }, [navigate]);
 
     const handleViewReport = async (id) => {
-        console.log("Opening report for:", id);
         try {
             const token = localStorage.getItem('token');
             const res = await axios.get(`${API_URL}/api/dashboard/interviews/${id}`, {
-                headers: { Authorization: `Bearer ${token}` }
+                headers: { Authorization: `Bearer ${token}` },
             });
             setSelectedInterview(res.data);
         } catch (error) {
@@ -53,18 +139,111 @@ const Dashboard = () => {
         }
     };
 
+    const handleLogout = () => {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        navigate('/login');
+    };
+
+    const metrics = useMemo(() => {
+        const total = stats?.totalInterviews ?? interviews.length ?? 0;
+        const completed = interviews.filter((i) => i.report && typeof i.report.overallScore === 'number');
+        const avgScore = completed.length
+            ? Math.round(completed.reduce((acc, i) => acc + i.report.overallScore, 0) / completed.length)
+            : 0;
+
+        const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+        const thisWeekCount = interviews.filter((i) => new Date(i.createdAt).getTime() >= oneWeekAgo).length;
+
+        const totalTurns = interviews.reduce((acc, i) => acc + (i.turns?.length || 0), 0);
+        const practiceHours = total > 0 ? Math.max(0.5, (total * 0.4 + totalTurns * 0.05)).toFixed(1) : '0.0';
+
+        let growth = 0;
+        if (completed.length >= 2) {
+            const latest = completed[0].report.overallScore;
+            const oldest = completed[completed.length - 1].report.overallScore;
+            growth = Math.max(0, latest - oldest);
+        } else if (completed.length === 1) {
+            growth = Math.round(completed[0].report.overallScore * 0.15);
+        }
+
+        const base = avgScore || 0;
+        const skills = [
+            { name: 'Problem Solving', value: base ? Math.min(98, base + 7) : 0, trending: base > 0 },
+            { name: 'Communication', value: base ? Math.max(10, base - 6) : 0, trending: base > 0 },
+            { name: 'Technical Depth', value: base, trending: false },
+            { name: 'System Design', value: base ? Math.max(10, base - 13) : 0, trending: base > 0 },
+            { name: 'Code Quality', value: base ? Math.min(95, base + 2) : 0, trending: false },
+        ];
+
+        const latestStrength =
+            completed[0]?.report?.strengths?.[0] ||
+            'Complete a mock interview to unlock personalized strength insights.';
+        const topWeakness =
+            stats?.topWeaknesses?.[0]?.text ||
+            'System design and structured problem breakdown need consistent practice.';
+
+        return {
+            total,
+            completedCount: stats?.completedInterviews ?? completed.length,
+            avgScore,
+            thisWeekCount,
+            practiceHours,
+            growth,
+            skills,
+            latestStrength,
+            topWeakness,
+        };
+    }, [stats, interviews]);
+
+    const filteredInterviews = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        const list = q
+            ? interviews.filter(
+                  (i) =>
+                      i.role?.toLowerCase().includes(q) ||
+                      i.type?.toLowerCase().includes(q) ||
+                      i.report?.verdict?.toLowerCase().includes(q)
+              )
+            : interviews;
+        return showAllActivity ? list : list.slice(0, 4);
+    }, [interviews, searchQuery, showAllActivity]);
+
+    const getInterviewStyle = (type = '') => {
+        const t = type.toLowerCase();
+        if (t.includes('hr') || t.includes('behav')) {
+            return { icon: Users, bg: 'bg-rose-500/90' };
+        }
+        if (t.includes('project') || t.includes('viva')) {
+            return { icon: Briefcase, bg: 'bg-purple-500/90' };
+        }
+        return { icon: Code2, bg: 'bg-indigo-500/90' };
+    };
+
+    const navItems = [
+        { id: 'overview', label: 'Dashboard', icon: LayoutGrid, active: true, onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) },
+        { id: 'tech', label: 'Technical', icon: Code2, onClick: () => navigate('/setup') },
+        { id: 'behavioral', label: 'HR & Behavioral', icon: Users, onClick: () => navigate('/setup') },
+        { id: 'project', label: 'Project Viva', icon: Briefcase, onClick: () => navigate('/setup') },
+        { id: 'templates', label: 'Tech Stack Eval', icon: Layers, onClick: () => navigate('/setup') },
+        { id: 'reports', label: 'Recent Activity', icon: FileText, onClick: () => document.getElementById('recent-activity')?.scrollIntoView({ behavior: 'smooth' }) },
+        { id: 'analytics', label: 'Skill Progress', icon: TrendingUp, onClick: () => document.getElementById('skill-progress')?.scrollIntoView({ behavior: 'smooth' }) },
+        { id: 'settings', label: 'Account', icon: Settings, onClick: () => setShowUserMenu((v) => !v) },
+    ];
+
     if (loading) {
         return (
-            <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400">
-                Loading dashboard...
+            <div className="min-h-screen bg-[#09090f] flex items-center justify-center text-slate-400">
+                <div className="flex items-center gap-3">
+                    <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+                    <span>Loading dashboard...</span>
+                </div>
             </div>
         );
     }
 
-    if (!stats) return null;
-
     return (
-        <div className="min-h-screen bg-slate-950 p-6 md:p-12 relative">
+        <div className="min-h-screen bg-[#09090f] text-slate-100 flex">
             <AnimatePresence>
                 {selectedInterview && (
                     <motion.div
@@ -78,165 +257,431 @@ const Dashboard = () => {
                 )}
             </AnimatePresence>
 
-            <header className="mb-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                    <h1 className="text-3xl font-bold text-white mb-2">My Progress</h1>
-                    <p className="text-slate-400">Track your interview preparation journey.</p>
+            {/* Left Sidebar */}
+            <aside
+                className={`sticky top-0 h-screen bg-[#0c0d14] border-r border-white/[0.06] flex flex-col justify-between py-4 transition-all duration-200 z-40 shrink-0 ${
+                    sidebarExpanded ? 'w-52 px-3' : 'w-[68px] items-center'
+                }`}
+            >
+                <div className="w-full flex flex-col items-center">
+                    {/* Brand Logo + Collapse Toggle */}
+                    <div className={`w-full flex items-center mb-6 relative ${sidebarExpanded ? 'justify-between px-1' : 'justify-center'}`}>
+                        <button
+                            onClick={() => navigate('/')}
+                            className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-500 flex items-center justify-center shadow-lg shadow-indigo-500/25 shrink-0"
+                            title="AI Interviewer"
+                        >
+                            <Sparkles className="w-5 h-5 text-white" />
+                        </button>
+                        {sidebarExpanded && (
+                            <span className="font-semibold text-sm text-white truncate ml-2.5 mr-auto">AI Interviewer</span>
+                        )}
+                        <button
+                            onClick={() => setSidebarExpanded((prev) => !prev)}
+                            className="absolute -right-3.5 top-8 w-6 h-6 rounded-full bg-[#181924] border border-white/10 flex items-center justify-center text-slate-400 hover:text-white hover:border-white/25 transition-colors shadow-md"
+                            title={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
+                        >
+                            {sidebarExpanded ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                        </button>
+                    </div>
+
+                    {/* Nav Icons */}
+                    <nav className={`w-full flex flex-col gap-2 ${sidebarExpanded ? '' : 'items-center'}`}>
+                        {navItems.map((item) => {
+                            const Icon = item.icon;
+                            return (
+                                <button
+                                    key={item.id}
+                                    onClick={item.onClick}
+                                    title={item.label}
+                                    className={`flex items-center gap-3 rounded-xl transition-all ${
+                                        sidebarExpanded ? 'w-full px-3 py-2.5' : 'w-10 h-10 justify-center'
+                                    } ${
+                                        item.active
+                                            ? 'bg-indigo-500/15 text-indigo-400 border border-indigo-500/30'
+                                            : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
+                                    }`}
+                                >
+                                    <Icon className="w-[18px] h-[18px] shrink-0" />
+                                    {sidebarExpanded && <span className="text-sm font-medium truncate">{item.label}</span>}
+                                </button>
+                            );
+                        })}
+                    </nav>
                 </div>
-                <button
-                    onClick={() => navigate('/setup')}
-                    className="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2.5 rounded-xl font-medium transition-colors flex items-center gap-2"
-                >
-                    Start New Interview <ArrowRight className="w-4 h-4" />
-                </button>
-            </header>
 
-            {/* Quick Stats Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-                <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="bg-slate-900/50 backdrop-blur border border-slate-800 p-6 rounded-2xl"
-                >
-                    <div className="flex items-center gap-4 mb-4">
-                        <div className="w-12 h-12 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-400">
-                            <Clock className="w-6 h-6" />
+                {/* User Avatar Bottom */}
+                <div className="relative w-full flex justify-center">
+                    <button
+                        onClick={() => setShowUserMenu((v) => !v)}
+                        className={`flex items-center gap-3 rounded-xl transition-colors ${
+                            sidebarExpanded ? 'w-full px-2 py-2 hover:bg-white/[0.04]' : 'justify-center'
+                        }`}
+                        title={user?.name || user?.email || 'Account'}
+                    >
+                        <div className="w-9 h-9 rounded-full bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center text-white font-semibold text-sm shrink-0">
+                            {userInitial}
                         </div>
-                        <div>
-                            <p className="text-slate-400 text-sm">Total Interviews</p>
-                            <h3 className="text-2xl font-bold text-white">{stats.totalInterviews}</h3>
-                        </div>
-                    </div>
-                </motion.div>
-
-                <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.1 }}
-                    className="bg-slate-900/50 backdrop-blur border border-slate-800 p-6 rounded-2xl"
-                >
-                    <div className="flex items-center gap-4 mb-4">
-                        <div className="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-400">
-                            <Award className="w-6 h-6" />
-                        </div>
-                        <div>
-                            <p className="text-slate-400 text-sm">Completed</p>
-                            <h3 className="text-2xl font-bold text-white">{stats.completedInterviews}</h3>
-                        </div>
-                    </div>
-                </motion.div>
-
-                <motion.div
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.2 }}
-                    className="bg-slate-900/50 backdrop-blur border border-slate-800 p-6 rounded-2xl"
-                >
-                    <div className="flex items-center gap-4 mb-4">
-                        <div className="w-12 h-12 rounded-xl bg-purple-500/10 flex items-center justify-center text-purple-400">
-                            <AlertCircle className="w-6 h-6" />
-                        </div>
-                        <div>
-                            <p className="text-slate-400 text-sm">Focus Area</p>
-                            <h3 className="text-lg font-bold text-white truncate max-w-[150px]">
-                                {stats.topWeaknesses?.[0]?.text || "None yet"}
-                            </h3>
-                        </div>
-                    </div>
-                </motion.div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
-                {/* Weakness Analysis Chart */}
-                <motion.div
-                    initial={{ opacity: 0, scale: 0.95 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ delay: 0.3 }}
-                    className="bg-slate-900/50 backdrop-blur border border-slate-800 p-6 rounded-2xl"
-                >
-                    <h3 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-                        <TrendingUp className="w-5 h-5 text-blue-400" /> Improvement Areas
-                    </h3>
-                    <div className="h-64">
-                        {stats.topWeaknesses.length > 0 ? (
-                            <ResponsiveContainer width="100%" height="100%">
-                                <BarChart data={stats.topWeaknesses} layout="vertical">
-                                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" horizontal={false} />
-                                    <XAxis type="number" hide />
-                                    <YAxis dataKey="text" type="category" width={150} tick={{ fill: '#94a3b8', fontSize: 12 }} />
-                                    <Tooltip
-                                        contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px' }}
-                                        cursor={{ fill: '#1e293b', opacity: 0.4 }}
-                                    />
-                                    <Bar dataKey="count" fill="#3b82f6" radius={[0, 4, 4, 0]} barSize={20} />
-                                </BarChart>
-                            </ResponsiveContainer>
-                        ) : (
-                            <div className="h-full flex items-center justify-center text-slate-500">
-                                No weakness data available yet. Complete an interview!
+                        {sidebarExpanded && (
+                            <div className="text-left overflow-hidden">
+                                <p className="text-xs font-medium text-white truncate">{user?.name || 'User'}</p>
+                                <p className="text-[11px] text-slate-400 truncate">{user?.email || ''}</p>
                             </div>
                         )}
-                    </div>
-                </motion.div>
+                    </button>
 
-                {/* Recent History List */}
-                <motion.div
-                    initial={{ opacity: 0, scale: 0.95 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ delay: 0.4 }}
-                    className="bg-slate-900/50 backdrop-blur border border-slate-800 p-6 rounded-2xl flex flex-col"
-                >
-                    <h3 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-                        <BookOpen className="w-5 h-5 text-emerald-400" /> Recent Interviews
-                    </h3>
-                    <div className="flex-1 overflow-y-auto space-y-4 pr-2 max-h-[300px] scrollbar-thin scrollbar-thumb-slate-700">
-                        {interviews.length > 0 ? interviews.slice(0, 5).map((interview) => (
-                            <div
-                                key={interview._id}
-                                className="bg-slate-800/50 hover:bg-slate-800 p-4 rounded-xl border border-slate-700/50 transition-colors cursor-pointer group relative z-10"
-                                onClick={() => handleViewReport(interview._id)}
+                    {showUserMenu && (
+                        <div className="absolute bottom-12 left-2 w-56 bg-[#151622] border border-white/10 rounded-xl p-3 shadow-2xl z-50">
+                            <div className="flex items-center justify-between mb-2 pb-2 border-b border-white/[0.07]">
+                                <div className="overflow-hidden">
+                                    <p className="text-sm font-medium text-white truncate">{user?.name || 'User'}</p>
+                                    <p className="text-xs text-slate-400 truncate">{user?.email || ''}</p>
+                                </div>
+                                <button onClick={() => setShowUserMenu(false)} className="text-slate-500 hover:text-white">
+                                    <X className="w-4 h-4" />
+                                </button>
+                            </div>
+                            <button
+                                onClick={handleLogout}
+                                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-rose-400 hover:bg-rose-500/10 transition-colors"
                             >
-                                <div className="flex justify-between items-start">
-                                    <div>
-                                        <h4 className="font-semibold text-white mb-1">{interview.role}</h4>
-                                        <div className="flex items-center gap-2 text-xs text-slate-400">
-                                            <span className="capitalize px-2 py-0.5 rounded-full bg-slate-700 border border-slate-600">
-                                                {interview.type}
-                                            </span>
-                                            <span>{new Date(interview.createdAt).toLocaleDateString()}</span>
-                                        </div>
-                                    </div>
-                                    <div className="flex items-center gap-4">
-                                        {interview.report ? (
-                                            <div className="text-right">
-                                                <span className="block text-xl font-bold text-white">{interview.report.overallScore}<span className="text-xs text-slate-500 font-normal">/100</span></span>
-                                                <span className={`text-xs font-medium ${interview.report.verdict?.includes('Hire') ? 'text-emerald-400' : 'text-slate-400'
-                                                    }`}>{interview.report.verdict || 'Completed'}</span>
-                                            </div>
-                                        ) : (
-                                            <span className="text-yellow-400 text-xs font-medium bg-yellow-500/10 px-3 py-1 rounded-full border border-yellow-500/20">In Progress</span>
-                                        )}
-                                        <div className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center group-hover:bg-blue-500 group-hover:text-white transition-all">
-                                            <ArrowRight size={16} className="text-slate-500 group-hover:text-white" />
-                                        </div>
-                                    </div>
-                                </div>
+                                <LogOut className="w-4 h-4" />
+                                Sign Out
+                            </button>
+                        </div>
+                    )}
+                </div>
+            </aside>
 
-                                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 pointer-events-none">
-                                    <div className="bg-slate-900/90 border border-slate-700 px-4 py-2 rounded-full shadow-2xl transform translate-y-4 group-hover:translate-y-0 transition-transform">
-                                        <span className="text-sm font-bold text-blue-400">Click to view report</span>
-                                    </div>
+            {/* Main Content */}
+            <div className="flex-1 flex flex-col min-w-0">
+                {/* Top Header */}
+                <header className="sticky top-0 z-30 h-16 bg-[#09090f]/85 backdrop-blur-md border-b border-white/[0.06] px-6 md:px-8 flex items-center justify-between gap-4">
+                    <div className="relative w-full max-w-xs sm:max-w-sm">
+                        <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Search interviews, reports..."
+                            className="w-full bg-[#13141f] border border-white/[0.08] rounded-xl py-2 pl-10 pr-4 text-sm text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/50 transition-colors"
+                        />
+                    </div>
+
+                    <div className="flex items-center gap-3 relative">
+                        <button
+                            onClick={() => setShowNotifications((v) => !v)}
+                            className="w-9 h-9 rounded-xl bg-[#13141f] border border-white/[0.08] flex items-center justify-center text-slate-400 hover:text-white transition-colors relative"
+                            title="Notifications"
+                        >
+                            <Bell className="w-4 h-4" />
+                            <span className="w-2 h-2 rounded-full bg-rose-500 absolute top-2 right-2" />
+                        </button>
+
+                        {showNotifications && (
+                            <div className="absolute right-0 top-12 w-72 bg-[#151622] border border-white/10 rounded-xl p-4 shadow-2xl z-50">
+                                <div className="flex items-center justify-between mb-2">
+                                    <span className="text-xs font-semibold text-white">Notifications</span>
+                                    <button onClick={() => setShowNotifications(false)} className="text-slate-500 hover:text-white">
+                                        <X className="w-3.5 h-3.5" />
+                                    </button>
                                 </div>
-                            </div>
-                        )) : (
-                            <div className="text-center text-slate-500 py-8">
-                                No interviews found. Start your first one!
+                                <p className="text-xs text-slate-400 leading-relaxed">
+                                    {metrics.total > 0
+                                        ? `You have completed ${metrics.completedCount} of ${metrics.total} mock interviews. Keep up the momentum!`
+                                        : 'Welcome! Start your first AI mock interview to receive personalized feedback.'}
+                                </p>
                             </div>
                         )}
-                    </div>
-                </motion.div>
-            </div>
 
+                        <button
+                            onClick={() => navigate('/setup')}
+                            className="bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 text-white text-sm font-medium px-4 py-2 rounded-xl flex items-center gap-2 shadow-lg shadow-indigo-500/20 transition-all shrink-0"
+                        >
+                            <Sparkles className="w-4 h-4" />
+                            <span>New Interview</span>
+                        </button>
+                    </div>
+                </header>
+
+                {/* Page Body */}
+                <main className="p-6 md:p-8 max-w-[1400px] w-full mx-auto space-y-8">
+                    {/* Welcome Banner */}
+                    <motion.section
+                        initial={{ opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="rounded-2xl bg-gradient-to-r from-[#17162b] via-[#1c1836] to-[#131420] border border-white/[0.08] p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6"
+                    >
+                        <div>
+                            <h1 className="text-2xl md:text-[28px] font-bold text-white mb-2 flex items-center gap-2">
+                                Welcome back{user?.name ? `, ${user.name.split(' ')[0]}` : ''}! <span>👋</span>
+                            </h1>
+                            <p className="text-slate-400 text-sm md:text-[15px] max-w-xl leading-relaxed">
+                                {metrics.total > 0
+                                    ? `You've completed ${metrics.completedCount} interview${metrics.completedCount === 1 ? '' : 's'}. Your consistency is paying off—keep pushing towards your goals!`
+                                    : 'Ready to practice? Launch your first AI-powered mock interview and track your progress here.'}
+                            </p>
+                        </div>
+
+                        <button
+                            onClick={() => navigate('/setup')}
+                            className="bg-[#7b6ef6] hover:bg-[#6d5ff0] text-white font-medium text-sm px-5 py-3 rounded-xl flex items-center gap-2 shadow-lg shadow-indigo-500/25 transition-all self-start md:self-center shrink-0"
+                        >
+                            <Zap className="w-4 h-4" />
+                            <span>Quick Start Interview</span>
+                        </button>
+                    </motion.section>
+
+                    {/* 4 KPI Stat Cards */}
+                    <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                        {[
+                            {
+                                icon: Play,
+                                iconColor: 'text-indigo-400',
+                                value: metrics.total,
+                                label: 'Total Interviews',
+                                sub: `+${metrics.thisWeekCount} this week`,
+                            },
+                            {
+                                icon: Target,
+                                iconColor: 'text-sky-400',
+                                value: `${metrics.avgScore}%`,
+                                label: 'Average Score',
+                                sub: `${metrics.completedCount} completed`,
+                            },
+                            {
+                                icon: Clock,
+                                iconColor: 'text-purple-400',
+                                value: `${metrics.practiceHours}h`,
+                                label: 'Practice Hours',
+                                sub: 'This month',
+                            },
+                            {
+                                icon: TrendingUp,
+                                iconColor: 'text-emerald-400',
+                                value: `+${metrics.growth}%`,
+                                label: 'Skill Growth',
+                                sub: 'Overall improvement',
+                            },
+                        ].map((card, idx) => {
+                            const Icon = card.icon;
+                            return (
+                                <motion.div
+                                    key={card.label}
+                                    initial={{ opacity: 0, y: 12 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ delay: idx * 0.05 }}
+                                    className="bg-[#12131c] border border-white/[0.07] hover:border-white/15 rounded-2xl p-5 transition-all relative"
+                                >
+                                    <div className="flex items-center justify-between mb-4">
+                                        <Icon className={`w-5 h-5 ${card.iconColor}`} />
+                                        <ArrowUpRight className="w-4 h-4 text-emerald-400/80" />
+                                    </div>
+                                    <div className="text-2xl font-bold text-white mb-1">{card.value}</div>
+                                    <div className="text-xs text-slate-400 mb-2">{card.label}</div>
+                                    <div className="text-xs font-medium text-emerald-400">{card.sub}</div>
+                                </motion.div>
+                            );
+                        })}
+                    </section>
+
+                    {/* Choose Interview Type */}
+                    <section>
+                        <div className="flex items-center justify-between mb-4">
+                            <h2 className="text-lg font-semibold text-white">Choose Interview Type</h2>
+                            <button
+                                onClick={() => navigate('/setup')}
+                                className="text-xs font-medium text-indigo-400 hover:text-indigo-300 flex items-center gap-1 transition-colors"
+                            >
+                                Try Tech Stack Eval <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            {INTERVIEW_TYPES.map((item) => {
+                                const Icon = item.icon;
+                                return (
+                                    <div
+                                        key={item.id}
+                                        className="bg-[#12131c] border border-white/[0.07] hover:border-white/15 rounded-2xl p-6 flex flex-col justify-between transition-all"
+                                    >
+                                        <div>
+                                            <div className="flex items-start justify-between mb-5">
+                                                <div className={`w-11 h-11 rounded-xl ${item.iconBg} flex items-center justify-center text-white shadow-lg`}>
+                                                    <Icon className="w-5 h-5" />
+                                                </div>
+                                                <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
+                                                    {item.duration}
+                                                </span>
+                                            </div>
+
+                                            <h3 className="text-base font-semibold text-white mb-1.5">{item.title}</h3>
+                                            <p className="text-xs text-slate-400 mb-4 leading-relaxed">{item.description}</p>
+
+                                            <div className="flex flex-wrap gap-1.5 mb-6">
+                                                {item.tags.map((tag) => (
+                                                    <span
+                                                        key={tag}
+                                                        className="text-[11px] px-2.5 py-1 rounded-md bg-white/[0.05] text-slate-300 border border-white/[0.05]"
+                                                    >
+                                                        {tag}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        <button
+                                            onClick={() => navigate('/setup')}
+                                            className="w-full bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 text-white text-sm font-medium py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-indigo-500/15"
+                                        >
+                                            <Play className="w-3.5 h-3.5" />
+                                            <span>Start Interview</span>
+                                        </button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
+
+                    {/* Recent Activity & Skill Progress */}
+                    <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        {/* Recent Activity */}
+                        <div id="recent-activity" className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6">
+                            <div className="flex items-center justify-between mb-5">
+                                <h2 className="text-base font-semibold text-white">Recent Activity</h2>
+                                {interviews.length > 4 && (
+                                    <button
+                                        onClick={() => setShowAllActivity((prev) => !prev)}
+                                        className="text-xs font-medium text-indigo-400 hover:text-indigo-300 transition-colors"
+                                    >
+                                        {showAllActivity ? 'Show Less' : 'View All'}
+                                    </button>
+                                )}
+                            </div>
+
+                            <div className="space-y-3">
+                                {filteredInterviews.length > 0 ? (
+                                    filteredInterviews.map((interview) => {
+                                        const style = getInterviewStyle(interview.type);
+                                        const Icon = style.icon;
+                                        const hasReport = Boolean(interview.report);
+                                        return (
+                                            <div
+                                                key={interview._id}
+                                                onClick={() => handleViewReport(interview._id)}
+                                                className="bg-[#181924] hover:bg-[#1e202e] border border-white/[0.05] rounded-xl p-4 flex items-center justify-between gap-4 cursor-pointer transition-all"
+                                            >
+                                                <div className="flex items-center gap-3.5 min-w-0">
+                                                    <div className={`w-10 h-10 rounded-xl ${style.bg} flex items-center justify-center text-white shrink-0`}>
+                                                        <Icon className="w-4 h-4" />
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <h4 className="text-sm font-medium text-white truncate">{interview.role}</h4>
+                                                        <p className="text-xs text-slate-400">{formatRelativeTime(interview.createdAt)}</p>
+                                                    </div>
+                                                </div>
+
+                                                {hasReport ? (
+                                                    <div className="text-right shrink-0">
+                                                        <div className="text-sm font-semibold text-indigo-400">
+                                                            {interview.report.overallScore}%
+                                                        </div>
+                                                        <div className="text-[11px] font-medium text-emerald-400">Completed</div>
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-[11px] font-medium px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25 shrink-0">
+                                                        In Progress
+                                                    </span>
+                                                )}
+                                            </div>
+                                        );
+                                    })
+                                ) : (
+                                    <div className="text-center py-10 text-slate-500 text-sm">
+                                        {searchQuery
+                                            ? 'No interviews match your search.'
+                                            : 'No interviews yet. Start your first mock interview!'}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Skill Progress */}
+                        <div id="skill-progress" className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6">
+                            <div className="flex items-center justify-between mb-6">
+                                <h2 className="text-base font-semibold text-white">Skill Progress</h2>
+                                <button
+                                    onClick={() => navigate('/setup')}
+                                    className="text-xs font-medium text-indigo-400 hover:text-indigo-300 transition-colors"
+                                >
+                                    Details
+                                </button>
+                            </div>
+
+                            <div className="space-y-5">
+                                {metrics.skills.map((skill) => (
+                                    <div key={skill.name}>
+                                        <div className="flex items-center justify-between text-xs mb-2">
+                                            <span className="font-medium text-slate-200">{skill.name}</span>
+                                            <span className="text-slate-400 flex items-center gap-1.5">
+                                                {skill.value}%
+                                                {skill.trending && <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />}
+                                            </span>
+                                        </div>
+                                        <div className="h-2 w-full rounded-full bg-[#1d1e2c] overflow-hidden">
+                                            <div
+                                                className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-400 transition-all duration-700"
+                                                style={{ width: `${skill.value}%` }}
+                                            />
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* AI Recommendations */}
+                    <section className="bg-[#12131c] border border-white/[0.07] rounded-2xl p-6">
+                        <div className="flex items-center gap-3.5 mb-5">
+                            <div className="w-10 h-10 rounded-xl bg-amber-500/90 flex items-center justify-center text-white shrink-0">
+                                <Brain className="w-5 h-5" />
+                            </div>
+                            <div>
+                                <h2 className="text-base font-semibold text-white">AI Recommendations</h2>
+                                <p className="text-xs text-slate-400">Based on your performance patterns</p>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div className="bg-[#181924] border border-white/[0.05] rounded-xl p-4">
+                                <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold mb-2">
+                                    <Star className="w-4 h-4" />
+                                    <span>Strength</span>
+                                </div>
+                                <p className="text-xs text-slate-300 leading-relaxed">{metrics.latestStrength}</p>
+                            </div>
+
+                            <div className="bg-[#181924] border border-white/[0.05] rounded-xl p-4">
+                                <div className="flex items-center gap-2 text-amber-400 text-xs font-semibold mb-2">
+                                    <Target className="w-4 h-4" />
+                                    <span>Focus Area</span>
+                                </div>
+                                <p className="text-xs text-slate-300 leading-relaxed">{metrics.topWeakness}</p>
+                            </div>
+
+                            <div className="bg-[#181924] border border-white/[0.05] rounded-xl p-4">
+                                <div className="flex items-center gap-2 text-indigo-400 text-xs font-semibold mb-2">
+                                    <Calendar className="w-4 h-4" />
+                                    <span>Next Step</span>
+                                </div>
+                                <p className="text-xs text-slate-300 leading-relaxed">
+                                    Schedule a full mock interview to simulate real conditions and test your readiness.
+                                </p>
+                            </div>
+                        </div>
+                    </section>
+                </main>
+            </div>
         </div>
     );
 };

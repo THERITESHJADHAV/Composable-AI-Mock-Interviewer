@@ -25,6 +25,10 @@ mongoose.connect(MONGODB_URI).then(() => console.log('MongoDB Connected'))
 app.use(cors());
 app.use(express.json());
 
+app.get('/', (req, res) => {
+    res.json({ status: 'ok', message: 'AI Mock Interviewer API is running' });
+});
+
 // Auth Routes
 // Auth Middleware
 const authenticateToken = require('./middleware/auth');
